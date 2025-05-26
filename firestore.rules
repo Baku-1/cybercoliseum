@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /tournaments/{tournamentId} {
+      // Anyone can read tournaments
+      allow read: if true;
+      
+      // Anyone can create tournaments
+      allow create: if request.resource.data.keys().hasAll(['tournamentName', 'gameName', 'creatorAddress', 'createdAt', 'status', 'participants', 'participantCount'])
+        && request.resource.data.creatorAddress is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.status == 'upcoming'
+        && request.resource.data.participants is list
+        && request.resource.data.participantCount == 0;
+      
+      // Only creator can update tournament details
+      allow update: if request.auth != null && (
+        // Creator can update any field
+        (resource.data.creatorAddress == request.auth.uid)
+        ||
+        // Anyone can update participants array and count
+        (request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['participants', 'participantCount']))
+      );
+    }
+  }
+} 

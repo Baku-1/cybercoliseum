@@ -31,7 +31,7 @@ exports.verifyPayment = functions.https.onCall(async (data, context) => {
         }
 
         const tournamentData = tournamentDoc.data();
-        const requiredConfirmations = 3; // Or whatever number of confirmations you deem sufficient
+        const requiredConfirmations = 3;
 
         // 2. Get transaction details from the blockchain
         const transaction = await web3.eth.getTransaction(transactionHash);
@@ -41,33 +41,27 @@ exports.verifyPayment = functions.https.onCall(async (data, context) => {
         }
 
         // 3. Verify transaction details
-        const entryFee = tournamentData.entryFee; // Assuming entryFee is stored as 'amount tokenSymbol' string
+        const entryFee = tournamentData.entryFee;
         const [feeAmountStr, feeTokenSymbol] = entryFee.split(' ');
         const feeAmount = parseFloat(feeAmountStr);
 
         if (feeTokenSymbol === 'RON') {
-            // For RON, compare transaction value (in wei) with the entry fee amount
-            const expectedWei = web3.utils.toWei(feeAmount.toString(), 'ether'); // RON uses 'ether' denomination in web3.js
+            const expectedWei = web3.utils.toWei(feeAmount.toString(), 'ether');
             if (BigInt(transaction.value) < BigInt(expectedWei)) {
-                 return { status: 'failed', message: `Transaction value (${transaction.value}) is less than required entry fee (${expectedWei} wei).` };
+                return { status: 'failed', message: `Transaction value (${transaction.value}) is less than required entry fee (${expectedWei} wei).` };
             }
 
-             if (transaction.to.toLowerCase() !== tournamentData.creatorAddress.toLowerCase()) {
+            if (transaction.to.toLowerCase() !== tournamentData.creatorAddress.toLowerCase()) {
                 return { status: 'failed', message: `Transaction recipient (${transaction.to}) does not match tournament creator address (${tournamentData.creatorAddress}).` };
             }
-
         } else {
-             // TODO: Implement ERC20 token verification logic here
-             // This would involve checking the transaction's 'to' address (should be the token contract)
-             // and decoding the transaction data to ensure it's a transfer to the creator's address
-             // with the correct amount.
-             return { status: 'failed', message: `ERC20 token verification is not yet implemented.` };
+            // TODO: Implement ERC20 token verification logic
+            return { status: 'failed', message: `ERC20 token verification is not yet implemented.` };
         }
-
 
         // 4. Check for block confirmations
         if (!transaction.blockNumber) {
-             return { status: 'failed', message: 'Transaction is pending and has not been mined yet.' };
+            return { status: 'failed', message: 'Transaction is pending and has not been mined yet.' };
         }
 
         const latestBlock = await web3.eth.getBlockNumber();
@@ -83,15 +77,40 @@ exports.verifyPayment = functions.https.onCall(async (data, context) => {
         }
 
         // 5. Check if user is already a participant
-         if (tournamentData.participants && tournamentData.participants.includes(userId)) {
-             return { status: 'failed', message: 'User is already a participant in this tournament.' };
-         }
+        if (tournamentData.participants && tournamentData.participants.includes(userId)) {
+            return { status: 'failed', message: 'User is already a participant in this tournament.' };
+        }
 
+        // 6. Check if tournament is full (only if maxEntries is set)
+        if (tournamentData.maxEntries !== 0 && tournamentData.participantCount >= tournamentData.maxEntries) {
+            return { status: 'failed', message: 'Tournament is full.' };
+        }
 
-        // 6. Update Firestore
-        await tournamentRef.update({
-            participants: admin.firestore.FieldValue.arrayUnion(userId),
-            participantCount: admin.firestore.FieldValue.increment(1)
+        // 7. Update Firestore using a transaction to ensure atomicity
+        await admin.firestore().runTransaction(async (transaction) => {
+            const doc = await transaction.get(tournamentRef);
+            if (!doc.exists) {
+                throw new Error('Tournament no longer exists.');
+            }
+
+            const currentData = doc.data();
+            if (currentData.participants.includes(userId)) {
+                throw new Error('User already joined while transaction was processing.');
+            }
+
+            if (currentData.maxEntries !== 0 && currentData.participantCount >= currentData.maxEntries) {
+                throw new Error('Tournament became full while transaction was processing.');
+            }
+
+            transaction.update(tournamentRef, {
+                participants: admin.firestore.FieldValue.arrayUnion(userId),
+                participantCount: admin.firestore.FieldValue.increment(1),
+                transactionHashes: admin.firestore.FieldValue.arrayUnion({
+                    user: userId,
+                    hash: transactionHash,
+                    timestamp: admin.firestore.FieldValue.serverTimestamp()
+                })
+            });
         });
 
         return { status: 'success', message: 'Payment verified and user added to tournament.' };
