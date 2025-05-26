@@ -4,6 +4,7 @@
     gap: 2rem;
     padding: 1rem;
     overflow-x: auto;
+    width: 100%;
 }
 
 /* Single Elimination Styles */
@@ -12,6 +13,18 @@
     flex-direction: row;
     justify-content: flex-start;
     align-items: flex-start;
+    overflow-x: auto;
+    padding-bottom: 1rem;
+    min-height: 400px;
+    width: 100%;
+}
+
+.bracket-container.single-elimination .bracket-content {
+    display: flex;
+    flex-direction: row;
+    gap: 2rem;
+    padding: 1rem;
+    min-width: min-content;
 }
 
 /* Double Elimination Styles */
@@ -37,6 +50,7 @@
     gap: 1rem;
     min-width: 250px;
     margin-right: 2rem;
+    flex-shrink: 0;
 }
 
 .round-header {

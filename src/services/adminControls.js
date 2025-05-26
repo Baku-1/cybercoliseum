@@ -1,5 +1,7 @@
 import { doc, updateDoc, getDoc, collection, query, where, getDocs, deleteDoc } from 'firebase/firestore';
-import { db } from '../config/firebase';
+
+// Use the global Firebase instance
+const db = window.db;
 
 /**
  * Tournament Management Controls
