@@ -5,8 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CyberField - Ronin Tournaments </title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script>
+        // Ensure React is properly initialized
+        window.React = React;
+        window.ReactDOM = ReactDOM;
+        
+        // Initialize React's internal hooks system
+        const root = ReactDOM.createRoot(document.createElement('div'));
+        root.render(React.createElement(React.StrictMode, null, null));
+        root.unmount();
+        
+        // Log React versions for debugging
+        console.log('React version:', React.version);
+        console.log('ReactDOM version:', ReactDOM.version);
+    </script>
     <script src="/src/bracket-bundle.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
@@ -1240,38 +1254,19 @@
         const bracketSection = document.getElementById('bracketSection');
         const bracketContainer = document.getElementById('bracketContainer');
         
-        // Show bracket if it exists, regardless of status
-        if (data.bracketData) {
+        if (data.status === 'live' || data.status === 'registrationClosed') {
             bracketSection.style.display = 'block';
-            // Initialize bracket view using React
-            bracketContainer.innerHTML = ''; // Clear placeholder
-            const root = ReactDOM.createRoot(bracketContainer);
-            root.render(
-                React.createElement(BracketView, {
+            if (data.bracketData) {
+                // Initialize bracket view using React
+                bracketContainer.innerHTML = ''; // Clear placeholder
+                const root = ReactDOM.createRoot(bracketContainer);
+                const bracketView = React.createElement(window.BracketView, {
                     tournamentId: data.id,
                     currentUserAddress: currentUserAddress,
                     bracketData: data.bracketData,
                     tournamentData: data
-                })
-            );
-        } else if (data.status === 'registrationClosed') {
-            // Show generating message only during registrationClosed status
-            bracketSection.style.display = 'block';
-            bracketContainer.innerHTML = '<p class="text-gray-400">Bracket is being generated...</p>';
-        } else if (data.status === 'live') {
-            // Show bracket for live tournaments
-            bracketSection.style.display = 'block';
-            if (data.bracketData) {
-                bracketContainer.innerHTML = ''; // Clear placeholder
-                const root = ReactDOM.createRoot(bracketContainer);
-                root.render(
-                    React.createElement(BracketView, {
-                        tournamentId: data.id,
-                        currentUserAddress: currentUserAddress,
-                        bracketData: data.bracketData,
-                        tournamentData: data
-                    })
-                );
+                });
+                root.render(React.createElement(React.StrictMode, null, bracketView));
             } else {
                 bracketContainer.innerHTML = '<p class="text-gray-400">Bracket is being generated...</p>';
             }
@@ -1548,6 +1543,10 @@
 
     });
 
+</script>
+<script>
+  console.log('React version:', React.version);
+  console.log('ReactDOM version:', ReactDOM.version);
 </script>
 </body>
 </html>

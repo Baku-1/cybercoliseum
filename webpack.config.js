@@ -1,14 +1,19 @@
 const path = require('path');
 
 module.exports = {
-  entry: './src/bracket-bundle.js',
+  entry: './src/bracket-entry.js',
   output: {
     path: path.resolve(__dirname, 'src'),
     filename: 'bracket-bundle.js',
     library: {
       type: 'umd',
       name: 'BracketComponents'
-    }
+    },
+    globalObject: 'this'
+  },
+  externals: {
+    'react': 'React',
+    'react-dom': 'ReactDOM'
   },
   module: {
     rules: [

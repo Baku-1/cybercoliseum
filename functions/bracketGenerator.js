@@ -734,22 +734,37 @@ function generateBracket(participants, format, options = {}) {
         const expectedTeamSize = format === '2v2' ? 2 : 3;
         participants.forEach(team => {
             if (!team.members || team.members.length !== expectedTeamSize) {
-                // console.warn(`Team ${team.name || team.id} does not have the expected ${expectedTeamSize} members. Proceeding with team as a single entity.`);
-                // Depending on strictness, you might throw an error here or allow it.
+                console.warn(`Team ${team.name || team.id} does not have the expected ${expectedTeamSize} members. Proceeding with team as a single entity.`);
             }
         });
-        // For bracket generation, we treat teams as single participants.
-        // The actual format used for bracket structure would be single-elim, double-elim, etc.
-        // The '2v2' or '3v3' is more of a game type specifier.
-        // This function expects the 'format' to be the structural format.
-        // If you pass '2v2' as format, you need to decide what structure it implies (e.g. 'single-elim')
-        // For  n
+        // For bracket generation, we treat teams as single participants
+        format = 'single-elim'; // Default to single elimination for team formats
     }
 
-    // The '2v2' or '3v3' is more of a game type specifier.
-    // This function expects the 'format' to be the structural format.
-    // If you pass '2v2' as format, you need to decide what structure it implies (e.g. 'single-elim')
-    // For  n
+    // Normalize format string
+    format = format.toLowerCase().replace(/-/g, '');
+    
+    // Generate bracket based on format
+    switch (format) {
+        case 'singleelim':
+        case 'single-elim':
+        case 'singleelimination':
+        case 'single-elimination':
+            return generateSingleEliminationBracket(participants);
+            
+        case 'doubleelim':
+        case 'double-elim':
+        case 'doubleelimination':
+        case 'double-elimination':
+            return generateDoubleEliminationBracket(participants);
+            
+        case 'roundrobin':
+        case 'round-robin':
+            return generateRoundRobinSchedule(participants);
+            
+        default:
+            throw new Error(`Unsupported tournament format: ${format}`);
+    }
 }
 
 // Export the main generator
