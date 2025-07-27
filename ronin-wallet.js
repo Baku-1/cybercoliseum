@@ -6,27 +6,28 @@
   
   export function getRoninProvider() {
     // Check for modern Ronin provider
-    if (window.ronin && window.ronin.provider) return window.ronin.provider;
+    let provider = null;
+    if (window.ronin && window.ronin.provider) provider = window.ronin.provider;
     
     // Check for legacy Ronin provider
-    if (window.ronin && typeof window.ronin.request === 'function') return window.ronin;
+    if (!provider && window.ronin && typeof window.ronin.request === 'function') provider = window.ronin;
     
     // Check for injected Ethereum provider with Ronin flag
-    if (window.ethereum && window.ethereum.isRonin && typeof window.ethereum.request === 'function') return window.ethereum;
+    if (!provider && window.ethereum && window.ethereum.isRonin && typeof window.ethereum.request === 'function') provider = window.ethereum;
     
     // Check for multiple providers (e.g., MetaMask + Ronin)
-    if (window.ethereum && Array.isArray(window.ethereum.providers)) {
+    if (!provider && window.ethereum && Array.isArray(window.ethereum.providers)) {
       const roninProvider = window.ethereum.providers.find(
         (p) => p.isRonin && typeof p.request === 'function'
       );
-      if (roninProvider) return roninProvider;
+      if (roninProvider) provider = roninProvider;
     }
     
     // Legacy/compat mode fallback
-    if (window.ronin && typeof window.ronin.sendAsync === 'function') return window.ronin;
-    if (window.ethereum && window.ethereum.isRonin && typeof window.ethereum.sendAsync === 'function') return window.ethereum;
+    if (!provider && window.ronin && typeof window.ronin.sendAsync === 'function') provider = window.ronin;
+    if (!provider && window.ethereum && window.ethereum.isRonin && typeof window.ethereum.sendAsync === 'function') provider = window.ethereum;
     
-    return null;
+    return provider;
   }
   
   // Add helper function to check if provider supports events

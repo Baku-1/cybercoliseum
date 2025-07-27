@@ -11,17 +11,14 @@
         // Ensure React is properly initialized
         window.React = React;
         window.ReactDOM = ReactDOM;
-        
-        // Initialize React's internal hooks system
-        const root = ReactDOM.createRoot(document.createElement('div'));
-        root.render(React.createElement(React.StrictMode, null, null));
-        root.unmount();
-        
+
         // Log React versions for debugging
         console.log('React version:', React.version);
         console.log('ReactDOM version:', ReactDOM.version);
     </script>
     <script src="/src/bracket-bundle.js"></script>
+    <script src="/src/admin-bundle.js"></script>
+    <script src="/src/notification-bundle.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
 
@@ -274,6 +271,24 @@
             margin-bottom: 1.5rem;
         }
 
+        .alert {
+            padding: 12px 16px;
+            border-radius: 8px;
+            border: 1px solid;
+            margin-bottom: 1rem;
+        }
+
+        .alert-info {
+            background-color: rgba(96, 239, 255, 0.1);
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+        }
+
+        .text-muted {
+            color: #888;
+            font-size: 0.85rem;
+        }
+
         /* Tournament Details Specific */
         .details-grid {
             display: grid;
@@ -314,7 +329,7 @@
 <body class="pb-28">
 
     <header class="p-4 flex justify-between items-center sticky top-0 z-50 header-cyber">
-        <h1 class="text-3xl app-title text-cyan-300 cursor-pointer" data-navigate="home">Cyber Coliseum</h1>
+        <h1 class="text-3xl app-title text-cyan-300 cursor-pointer" data-navigate="home">CyberField</h1>
         <div id="wallet-section">
             <button id="connectWalletBtn" class="btn btn-connect-wallet text-sm">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-5 h-5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a2.25 2.25 0 0 0-2.25-2.25H15a3 3 0 1 1-6 0H5.25A2.25 2.25 0 0 0 3 12m18 0v6.75A2.25 2.25 0 0 1 18.75 21H5.25A2.25 2.25 0 0 1 3 18.75V12m18 0V9.75A2.25 2.25 0 0 0 18.75 7.5H5.25A2.25 2.25 0 0 0 3 9.75v2.25" /></svg>
@@ -393,8 +408,8 @@
                                 <option value="single-elim">Single Elimination</option>
                                 <option value="double-elim">Double Elimination</option>
                                 <option value="round-robin">Round Robin</option>
-                                <option value="2v2">2v2 Teams</option>
-                                <option value="3v3">3v3 Teams</option>
+                                <!-- <option value="2v2">2v2 Teams</option> -->
+                                <!-- <option value="3v3">3v3 Teams</option> -->
                             </select>
                         </div>
                         <div class="form-group">
@@ -406,6 +421,25 @@
                                 <option value="bo5">Best of 5</option>
                                 <option value="bo7">Best of 7</option>
                             </select>
+                        </div>
+                    </div>
+
+                    <!-- Team Tournament Info (shown only for 2v2/3v3) -->
+                    <div id="teamTournamentInfo" class="form-group" style="display: none;">
+                        <div class="p-4 border border-cyan-700/30 rounded-lg bg-cyan-900/10">
+                            <h4 class="text-cyan-300 font-semibold mb-2">Team Tournament</h4>
+                            <p class="text-sm text-gray-300 mb-3">
+                                Players will form teams when they join the tournament. They can specify their teammates and team name,
+                                or be automatically grouped with other solo players.
+                            </p>
+                            <div class="form-group">
+                                <label for="bracketFormat" class="form-label">Bracket Format</label>
+                                <select id="bracketFormat" name="bracketFormat" class="input-cyber">
+                                    <option value="single-elim">Single Elimination</option>
+                                    <option value="double-elim">Double Elimination</option>
+                                    <option value="round-robin">Round Robin</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
                     <div class="form-group">
@@ -489,6 +523,17 @@
                         </div>
                     </div>
 
+                    <div class="details-card" id="adminControlSection" style="display: none;">
+                        <h3><i class="fas fa-cog mr-2 text-red-400"></i>Tournament Administration</h3>
+                        <div id="adminControlContainer" class="mt-4">
+                            <!-- Admin controls will be rendered here -->
+                        </div>
+                        <!-- Debug button for testing admin controls -->
+                        <button id="debugAdminBtn" class="btn btn-cyber-secondary mt-2" style="display: none;" onclick="debugAdminControls()">
+                            Debug Admin Controls
+                        </button>
+                    </div>
+
                     <div class="details-card" id="bracketSection" style="display: none;">
                         <h3><i class="fas fa-trophy mr-2 text-yellow-400"></i>Tournament Bracket</h3>
                         <div id="bracketContainer" class="mt-4">
@@ -503,6 +548,43 @@
             </main>
         </section>
 
+        <!-- Team Formation Modal for 2v2/3v3 tournaments -->
+        <div id="teamFormationModal" class="modal-backdrop">
+            <div class="modal-content max-w-md mx-auto">
+                <div class="modal-header">
+                    <h3 class="text-xl font-bold text-cyan-300">Join Team Tournament</h3>
+                    <button id="closeTeamModal" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+                </div>
+                <div class="modal-body space-y-4">
+                    <div class="space-y-4">
+                        <div class="flex items-center space-x-4">
+                            <input type="radio" id="joinWithTeam" name="joinType" value="team" class="text-cyan-400" checked>
+                            <label for="joinWithTeam" class="text-sm">Join with specific teammates</label>
+                        </div>
+                        <div class="flex items-center space-x-4">
+                            <input type="radio" id="joinSolo" name="joinType" value="solo" class="text-cyan-400">
+                            <label for="joinSolo" class="text-sm">Join solo (auto-matched with other solo players)</label>
+                        </div>
+                    </div>
+
+                    <!-- Team Formation Interface -->
+                    <div id="teamFormInterface" class="space-y-4">
+                        <div class="form-group">
+                            <label class="form-label text-sm">Team Name (Optional)</label>
+                            <input type="text" id="teamNameInput" class="input-cyber" placeholder="Enter team name">
+                        </div>
+                        <div id="teammateInputs" class="space-y-3">
+                            <!-- Teammate inputs will be added here dynamically -->
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="confirmJoinTeam" class="btn btn-cyber-primary px-6 py-2">Join Tournament</button>
+                    <button id="cancelJoinTeam" class="btn btn-cyber-secondary px-6 py-2">Cancel</button>
+                </div>
+            </div>
+        </div>
+
         <section id="my-tournaments" class="page-section">
             <main class="p-5">
                 <h2 class="text-3xl section-title text-center">My Tournaments</h2>
@@ -516,6 +598,20 @@
                     <h3 class="text-2xl text-cyan-300 font-orbitron mb-4">Joined Tournaments</h3>
                     <div id="joinedTournamentsList" class="space-y-4">
                          <p class="text-gray-400">Loading tournaments you've joined...</p>
+                    </div>
+                </div>
+            </main>
+        </section>
+
+         <section id="notifications" class="page-section">
+            <main class="p-5">
+                <h2 class="text-3xl section-title text-center">Notifications</h2>
+                <div class="max-w-2xl mx-auto">
+                    <div id="notification-list-container">
+                        <div class="text-center text-gray-400 py-8">
+                            <div class="loading-spinner mx-auto mb-4"></div>
+                            <p>Loading notifications...</p>
+                        </div>
                     </div>
                 </div>
             </main>
@@ -548,9 +644,14 @@
                 </div>
             </a>
         </div>
-        <a href="#" data-navigate="home" class="nav-item text-center flex flex-col items-center justify-center p-1 rounded-md w-1/5 h-full"> <div class="relative"> <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-7 h-7 mx-auto"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" /></svg>
-                <span class="absolute top-0.5 right-0.5 block h-2.5 w-2.5 rounded-full ring-2 ring-offset-1 ring-offset-[var(--bg-deep-space)] ring-red-500 bg-red-400" style="display:none;"></span> </div>
-            <span class="text-xs mt-1">Activity</span>
+        <a href="#" data-navigate="notifications" class="nav-item text-center flex flex-col items-center justify-center p-1 rounded-md w-1/5 h-full">
+            <div class="relative">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-7 h-7 mx-auto">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+                </svg>
+                <div id="notification-badge-container"></div>
+            </div>
+            <span class="text-xs mt-1">Notifications</span>
         </a>
         <a href="#" data-navigate="settings" class="nav-item text-center flex flex-col items-center justify-center p-1 rounded-md w-1/5 h-full">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-7 h-7 mx-auto"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75" /></svg>
@@ -566,34 +667,39 @@
     </div>
 
     <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
-    <!-- Add Ronin SDK -->
-    <script src="https://cdn.jsdelivr.net/npm/@ronin-builders/sdk@latest/dist/ronin-sdk.min.js"></script>
     <!-- Import the functions you need from the SDKs you need -->
     <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-app.js";
     import { connectRoninWallet, getRoninProvider } from './ronin-wallet.js';
     import { getStorage } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-storage.js";
     import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-auth.js";
-    import { 
-        getFirestore, 
-        collection, 
-        addDoc, 
-        getDoc, 
-        getDocs, 
-        query, 
-        where, 
-        orderBy, 
-        limit, 
-        startAt, 
-        endAt, 
-        FieldValue, 
-        Timestamp, 
-        arrayUnion, 
-        increment, 
+    import { getFunctions } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-functions.js";
+    import {
+        getFirestore,
+        collection,
+        addDoc,
+        getDoc,
+        getDocs,
+        query,
+        where,
+        orderBy,
+        limit,
+        startAt,
+        endAt,
+        FieldValue,
+        Timestamp,
+        arrayUnion,
+        increment,
         runTransaction,
-        doc 
+        doc,
+        updateDoc,
+        deleteDoc,
+        onSnapshot
     } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
-    
+
+    // Add httpsCallable import
+    import { httpsCallable } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-functions.js";
+
     // --- Firebase Configuration ---
     const firebaseConfig = {
         apiKey: "AIzaSyDEeRP56u6HHb6_PE1bIg694QN1MVUh9cg",
@@ -610,12 +716,21 @@
     const storage = getStorage(app);
     const auth = getAuth(app);
     const db = getFirestore(app);
+    const functions = getFunctions(app);
 
     // Make Firebase instances available globally for React components
     window.app = app;
     window.storage = storage;
     window.auth = auth;
     window.db = db;
+    window.functions = functions;
+
+    // Notification system variables
+    let notificationBadgeComponent = null;
+    let notificationListComponent = null;
+
+    // Tournament real-time listener
+    let tournamentListener = null;
 
     // Add validation function
     function validateTournamentData(data) {
@@ -662,25 +777,38 @@
             const accounts = await provider.request({ method: 'eth_requestAccounts' });
             if (accounts && accounts.length > 0) {
                 currentUserAddress = accounts[0];
-                
+                window.currentUserAddress = accounts[0]; // Store in window object for global access
+
                 // Add anonymous authentication
                 try {
-                    await signInAnonymously(auth);
-                    console.log('Anonymous authentication successful');
+                    // Ensure auth is properly initialized
+                    if (!window.auth) {
+                        throw new Error('Firebase Auth not initialized');
+                    }
+
+                    const userCredential = await signInAnonymously(window.auth);
+                    console.log('Anonymous authentication successful', userCredential.user.uid);
+                    // Store the auth token for later use
+                    window.currentUser = userCredential.user;
+
+                    // Update UI and show success message
+                    updateWalletUI();
+                    showModalMessage(`Wallet connected: ${truncateAddress(currentUserAddress)}`);
+
+                    // Initialize notification system
+                    initializeNotificationSystem();
+
+                    // After connecting wallet, refresh content that might depend on user state
+                    if (document.getElementById('my-tournaments').classList.contains('active')) {
+                        loadMyTournaments();
+                    }
+                    if (document.getElementById('tournament-details').classList.contains('active') && currentTournamentId) {
+                        loadTournamentDetails(currentTournamentId);
+                    }
                 } catch (authError) {
                     console.error('Anonymous auth error:', authError);
-                    // Continue with wallet connection even if anonymous auth fails
-                }
-                
-                updateWalletUI();
-                showModalMessage(`Wallet connected: ${truncateAddress(currentUserAddress)}`);
-                
-                // After connecting wallet, refresh content that might depend on user state
-                if (document.getElementById('my-tournaments').classList.contains('active')) {
-                    loadMyTournaments();
-                }
-                if (document.getElementById('tournament-details').classList.contains('active') && currentTournamentId) {
-                    loadTournamentDetails(currentTournamentId);
+                    showModalMessage("Authentication failed. Please try again.");
+                    return; // Don't proceed if auth fails
                 }
             }
         } catch (error) {
@@ -705,6 +833,182 @@
         return `${address.substring(0, 6)}...${address.substring(address.length - 4)}`;
     }
 
+    // --- Notification System Functions ---
+
+    // Core notification functions using Firebase directly
+    async function createNotification(userId, type, title, message, data = {}) {
+        try {
+            // Ensure Firebase is initialized
+            if (!db || !addDoc || !collection || !Timestamp) {
+                console.error('Firebase not properly initialized for notifications');
+                return null;
+            }
+
+            const notification = {
+                userId: userId.toLowerCase(),
+                type,
+                title,
+                message,
+                data,
+                isRead: false,
+                createdAt: Timestamp.now(),
+                expiresAt: Timestamp.fromDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000))
+            };
+
+            const docRef = await addDoc(collection(db, 'notifications'), notification);
+            console.log('Notification created:', docRef.id);
+            return docRef.id;
+        } catch (error) {
+            console.error('Error creating notification:', error);
+            throw error;
+        }
+    }
+
+    async function getUserNotifications(userId, limitCount = 50, unreadOnly = false) {
+        try {
+            // Ensure Firebase is initialized
+            if (!db || !collection || !query || !where || !orderBy || !limit) {
+                console.error('Firebase not properly initialized for notifications');
+                return [];
+            }
+
+            let q = query(
+                collection(db, 'notifications'),
+                where('userId', '==', userId.toLowerCase()),
+                orderBy('createdAt', 'desc'),
+                limit(limitCount)
+            );
+
+            if (unreadOnly) {
+                q = query(
+                    collection(db, 'notifications'),
+                    where('userId', '==', userId.toLowerCase()),
+                    where('isRead', '==', false),
+                    orderBy('createdAt', 'desc'),
+                    limit(limitCount)
+                );
+            }
+
+            const snapshot = await getDocs(q);
+            const notifications = [];
+
+            snapshot.forEach(doc => {
+                notifications.push({
+                    id: doc.id,
+                    ...doc.data(),
+                    createdAt: doc.data().createdAt?.toDate() || new Date()
+                });
+            });
+
+            return notifications;
+        } catch (error) {
+            console.error('Error fetching notifications:', error);
+            throw error;
+        }
+    }
+
+    async function markNotificationAsRead(notificationId) {
+        try {
+            // Ensure Firebase is initialized
+            if (!db || !doc || !updateDoc || !Timestamp) {
+                console.error('Firebase not properly initialized for notifications');
+                return;
+            }
+
+            const notificationRef = doc(db, 'notifications', notificationId);
+            await updateDoc(notificationRef, {
+                isRead: true,
+                readAt: Timestamp.now()
+            });
+            console.log('Notification marked as read:', notificationId);
+        } catch (error) {
+            console.error('Error marking notification as read:', error);
+            throw error;
+        }
+    }
+
+    async function deleteReadNotifications(userId) {
+        try {
+            // Ensure Firebase is initialized
+            if (!db || !collection || !query || !where || !getDocs || !deleteDoc || !doc) {
+                console.error('Firebase not properly initialized for notifications');
+                return { success: false, error: 'Firebase not initialized' };
+            }
+
+            // Query for read notifications for this user
+            const q = query(
+                collection(db, 'notifications'),
+                where('userId', '==', userId.toLowerCase()),
+                where('isRead', '==', true)
+            );
+
+            const querySnapshot = await getDocs(q);
+            const deletePromises = [];
+
+            querySnapshot.forEach((docSnapshot) => {
+                const notificationRef = doc(db, 'notifications', docSnapshot.id);
+                deletePromises.push(deleteDoc(notificationRef));
+            });
+
+            await Promise.all(deletePromises);
+
+            console.log(`Deleted ${deletePromises.length} read notifications for user: ${userId}`);
+            return { success: true, deletedCount: deletePromises.length };
+        } catch (error) {
+            console.error('Error deleting read notifications:', error);
+            return { success: false, error: error.message };
+        }
+    }
+
+    // Make notification functions available globally for components
+    window.notificationService = {
+        createNotification,
+        getUserNotifications,
+        markNotificationAsRead,
+        deleteReadNotifications
+    };
+
+    function initializeNotificationSystem() {
+        if (!window.currentUserAddress || !window.NotificationComponents) {
+            return;
+        }
+
+        // Initialize notification badge
+        const badgeContainer = document.getElementById('notification-badge-container');
+        if (badgeContainer && window.NotificationComponents.NotificationBadge) {
+            notificationBadgeComponent = ReactDOM.render(
+                React.createElement(window.NotificationComponents.NotificationBadge, {
+                    userId: window.currentUserAddress
+                }),
+                badgeContainer
+            );
+        }
+
+        // Initialize notification list if on notifications page
+        const listContainer = document.getElementById('notification-list-container');
+        if (listContainer && window.NotificationComponents.NotificationList) {
+            notificationListComponent = ReactDOM.render(
+                React.createElement(window.NotificationComponents.NotificationList, {
+                    userId: window.currentUserAddress,
+                    onNotificationClick: handleNotificationClick
+                }),
+                listContainer
+            );
+        }
+    }
+
+    function handleNotificationClick(notification) {
+        // Handle notification click - navigate to relevant page
+        if (notification.data.tournamentId) {
+            navigateTo('tournament-details', { tournamentId: notification.data.tournamentId });
+        }
+    }
+
+    function updateNotificationComponents() {
+        // Re-initialize notification components when user changes
+        initializeNotificationSystem();
+    }
+
     function handleWalletError(error) {
         console.error('Wallet Error:', error);
         if (error.code === 4001) {
@@ -715,6 +1019,7 @@
             showModalMessage(`Error: ${error.message || 'Unknown wallet error.'}`);
         }
         currentUserAddress = null;
+        window.currentUserAddress = null; // Clear window object as well
         updateWalletUI();
     }
 
@@ -722,12 +1027,30 @@
         const provider = getRoninProvider();
         if (!provider) return;
 
-        provider.on('accountsChanged', (accounts) => {
+        provider.on('accountsChanged', async (accounts) => {
             currentUserAddress = accounts.length > 0 ? accounts[0] : null;
-            updateWalletUI();
-            if (!currentUserAddress) {
+            window.currentUserAddress = accounts.length > 0 ? accounts[0] : null; // Update window object
+
+            if (currentUserAddress) {
+                // Ensure Firebase authentication when account changes
+                if (!window.currentUser && window.auth) {
+                    try {
+                        const userCredential = await signInAnonymously(window.auth);
+                        console.log('Anonymous authentication successful on account change', userCredential.user.uid);
+                        window.currentUser = userCredential.user;
+                        // Wait for auth state to propagate
+                        await new Promise(resolve => setTimeout(resolve, 500));
+                    } catch (authError) {
+                        console.warn('Could not authenticate on account change:', authError.message);
+                    }
+                }
+            } else {
+                // Clear authentication when wallet disconnected
+                window.currentUser = null;
                 showModalMessage('Wallet disconnected or locked.');
             }
+
+            updateWalletUI();
             // Refresh content if current page depends on user
             if (document.getElementById('my-tournaments').classList.contains('active')) {
                 loadMyTournaments();
@@ -744,7 +1067,7 @@
             }
         });
     }
-    
+
     async function checkInitialWalletConnection() {
         const provider = getRoninProvider();
         if (!provider) return;
@@ -753,6 +1076,21 @@
             const accounts = await provider.enable();
             if (accounts && accounts.length > 0) {
                 currentUserAddress = accounts[0];
+                window.currentUserAddress = accounts[0]; // Store in window object
+
+                // Also authenticate with Firebase if not already authenticated
+                if (!window.currentUser && window.auth) {
+                    try {
+                        const userCredential = await signInAnonymously(window.auth);
+                        console.log('Anonymous authentication successful', userCredential.user.uid);
+                        window.currentUser = userCredential.user;
+                        // Wait for auth state to propagate
+                        await new Promise(resolve => setTimeout(resolve, 500));
+                    } catch (authError) {
+                        console.warn('Could not authenticate silently:', authError.message);
+                    }
+                }
+
                 updateWalletUI();
             }
         } catch (error) {
@@ -762,6 +1100,12 @@
 
     // --- Navigation Logic ---
     function navigateTo(pageId, data) {
+        // Clean up tournament listener when navigating away
+        if (tournamentListener) {
+            tournamentListener();
+            tournamentListener = null;
+        }
+
         document.querySelectorAll('.page-section').forEach(page => page.classList.remove('active'));
         const targetPage = document.getElementById(pageId);
         if (targetPage) {
@@ -772,9 +1116,9 @@
             navItems.forEach(item => {
                 const itemPageId = item.dataset.navigate;
                 const isCreateButtonWrapper = item.closest('.create-btn-wrapper');
-                
+
                 item.classList.remove('active'); // Remove active from all
-                
+
                 if (isCreateButtonWrapper && pageId === 'create-tournament') {
                      // The create button itself doesn't get 'active' class, its parent wrapper implies it
                      // Or, if you want the icon to glow, you'd target the inner SVG or a class on the <a>
@@ -808,6 +1152,13 @@
                     navigateTo('home'); return;
                 }
                 loadMyTournaments();
+            } else if (pageId === 'notifications') {
+                if (!currentUserAddress) {
+                    showModalMessage("Please connect your wallet to see your notifications.");
+                    navigateTo('home'); return;
+                }
+                // Initialize notification list component
+                initializeNotificationSystem();
             }
 
         } else {
@@ -850,7 +1201,7 @@
         try {
             const formData = new FormData(event.target);
             const tournamentData = Object.fromEntries(formData.entries());
-            
+
             // Add required fields
             tournamentData.creatorAddress = currentUserAddress;
             tournamentData.createdAt = Timestamp.now();
@@ -866,6 +1217,12 @@
 
             if (!tournamentData.tournamentName || !tournamentData.gameName) {
                 throw new Error("Tournament Name and Game are required.");
+            }
+
+            // For team tournaments, add team formation info
+            if (tournamentData.tournamentFormat === '2v2' || tournamentData.tournamentFormat === '3v3') {
+                tournamentData.isTeamTournament = true;
+                tournamentData.teamSize = tournamentData.tournamentFormat === '2v2' ? 2 : 3;
             }
 
             // Parse and validate entry fee
@@ -895,7 +1252,151 @@
             submitButton.textContent = 'Create Tournament';
         }
     }
-    
+
+    // --- Team Formation Logic ---
+    let teamCounter = 0;
+
+    function toggleTeamFormationSection() {
+        const formatSelect = document.getElementById('tournamentFormat');
+        const teamInfo = document.getElementById('teamTournamentInfo');
+
+        if (formatSelect.value === '2v2' || formatSelect.value === '3v3') {
+            teamInfo.style.display = 'block';
+        } else {
+            teamInfo.style.display = 'none';
+        }
+    }
+
+    // --- Team Registration Modal Logic ---
+    function showTeamFormationModal(teamSize) {
+        const modal = document.getElementById('teamFormationModal');
+        const teammateInputs = document.getElementById('teammateInputs');
+        const teamFormInterface = document.getElementById('teamFormInterface');
+
+        if (!modal) {
+            console.error('Team formation modal not found!');
+            return;
+        }
+
+        // Clear previous inputs
+        teammateInputs.innerHTML = '';
+
+        // Add team size information
+        const teamSizeInfo = document.createElement('div');
+        teamSizeInfo.className = 'form-group';
+        teamSizeInfo.innerHTML = `
+            <div class="alert alert-info text-sm mb-4">
+                <strong>Team Requirements:</strong> You need exactly ${teamSize - 1} teammate${teamSize > 2 ? 's' : ''} to form a ${teamSize === 2 ? '2v2' : '3v3'} team.
+                <br><strong>Important:</strong> Each team member must have a unique wallet address. You cannot use your own address as a teammate.
+            </div>
+        `;
+        teammateInputs.appendChild(teamSizeInfo);
+
+        // Create teammate input fields
+        for (let i = 1; i < teamSize; i++) { // -1 because current user is already included
+            const inputDiv = document.createElement('div');
+            inputDiv.className = 'form-group';
+            inputDiv.innerHTML = `
+                <label class="form-label text-sm">Teammate ${i} Wallet Address</label>
+                <input type="text" class="input-cyber teammate-input" placeholder="0x..." data-teammate-index="${i}">
+                <small class="text-muted">Enter a unique wallet address (different from yours and other teammates)</small>
+            `;
+            teammateInputs.appendChild(inputDiv);
+        }
+
+        // Show/hide team form based on join type
+        toggleTeamFormInterface();
+
+        modal.classList.add('active');
+    }
+
+    function hideTeamFormationModal() {
+        const modal = document.getElementById('teamFormationModal');
+        const teamNameInput = document.getElementById('teamNameInput');
+        const teammateInputs = document.querySelectorAll('.teammate-input');
+        const joinWithTeamRadio = document.getElementById('joinWithTeam');
+
+        // Reset form
+        teamNameInput.value = '';
+        teammateInputs.forEach(input => input.value = '');
+        joinWithTeamRadio.checked = true;
+        toggleTeamFormInterface();
+
+        modal.classList.remove('active');
+    }
+
+    function toggleTeamFormInterface() {
+        const joinWithTeamRadio = document.getElementById('joinWithTeam');
+        const teamFormInterface = document.getElementById('teamFormInterface');
+
+        if (joinWithTeamRadio.checked) {
+            teamFormInterface.style.display = 'block';
+        } else {
+            teamFormInterface.style.display = 'none';
+        }
+    }
+
+    function getTeamFormationData() {
+        const joinType = document.querySelector('input[name="joinType"]:checked').value;
+
+        if (joinType === 'solo') {
+            return { joinType: 'solo' };
+        }
+
+        // Get team data
+        const teamName = document.getElementById('teamNameInput').value.trim();
+        const teammateInputs = document.querySelectorAll('.teammate-input');
+        const teammates = [];
+        const seenAddresses = new Set();
+
+        // Get current user's wallet address for self-inclusion check
+        const currentUserAddress = currentUserWalletAddress ? currentUserWalletAddress.toLowerCase() : null;
+
+        teammateInputs.forEach((input, index) => {
+            const address = input.value.trim();
+            if (address) {
+                // Validate wallet address format
+                if (address.length !== 42 || !address.startsWith('0x')) {
+                    throw new Error(`Invalid wallet address format for teammate ${index + 1}: ${address}`);
+                }
+
+                const normalizedAddress = address.toLowerCase();
+
+                // Check if user is trying to add their own wallet address
+                if (currentUserAddress && normalizedAddress === currentUserAddress) {
+                    throw new Error(`You cannot add your own wallet address (${address}) as a teammate. You are already the team captain.`);
+                }
+
+                // Check for duplicate addresses within the team
+                if (seenAddresses.has(normalizedAddress)) {
+                    throw new Error(`Duplicate wallet address detected: ${address}. Each teammate must have a unique wallet address.`);
+                }
+
+                seenAddresses.add(normalizedAddress);
+                teammates.push(normalizedAddress);
+            }
+        });
+
+        // Validate team size requirements based on tournament format
+        const formatSelect = document.getElementById('tournamentFormat');
+        if (formatSelect) {
+            const tournamentFormat = formatSelect.value;
+            const requiredTeammateCount = tournamentFormat === '2v2' ? 1 : tournamentFormat === '3v3' ? 2 : 0;
+
+            if (requiredTeammateCount > 0 && teammates.length !== requiredTeammateCount) {
+                throw new Error(`${tournamentFormat} tournaments require exactly ${requiredTeammateCount} teammate${requiredTeammateCount > 1 ? 's' : ''}. You have entered ${teammates.length}.`);
+            }
+        }
+
+        return {
+            joinType: 'team',
+            teamName: teamName || null,
+            teammates: teammates
+        };
+    }
+
+
+
     function createTournamentCard(tournament, containerId) {
         const card = document.createElement('div');
         card.className = 'tournament-card-cyber rounded-lg p-5 shadow-lg cursor-pointer';
@@ -922,19 +1423,19 @@
 
         const entryFeeDisplay = tournament.entryFeeAmount == 0 ? 'FREE' : `${tournament.entryFeeAmount} ${tournament.entryFeeToken}`;
         const startDateDisplay = tournament.startDate ? tournament.startDate.toDate().toLocaleDateString() : 'TBA';
-        
+
         // Determine status display and color
         let statusText = tournament.status.toUpperCase();
         let statusColor = 'tag-cyber';
         let countdownHtml = '';
-        
+
         if (tournament.status === 'registrationClosed' && tournament.registrationClosedAt) {
             statusColor = 'tag-cyber-yellow';
             const registrationClosedTime = tournament.registrationClosedAt.toDate();
             const startTime = new Date(registrationClosedTime.getTime() + (30 * 60 * 1000));
             const now = new Date();
             const timeLeft = startTime - now;
-            
+
             if (timeLeft > 0) {
                 const minutes = Math.floor(timeLeft / (1000 * 60));
                 const seconds = Math.floor((timeLeft % (1000 * 60)) / 1000);
@@ -1022,12 +1523,12 @@
             loadingP.textContent = 'Error loading tournaments.';
         }
     }
-    
+
     async function loadUpcomingTournaments(filter = {}) {
         const container = document.getElementById('upcomingTournamentsContainer');
         const loadingP = document.getElementById('upcomingLoading');
         if (!container || !loadingP) return;
-        
+
         container.innerHTML = ''; // Clear previous
         loadingP.style.display = 'block';
         loadingP.textContent = 'Loading upcoming tournaments...';
@@ -1082,6 +1583,12 @@
         const contentEl = document.getElementById('tournamentDetailsContent');
         contentEl.classList.add('opacity-50'); // Visual feedback for loading
 
+        // Clean up any existing listener
+        if (tournamentListener) {
+            tournamentListener();
+            tournamentListener = null;
+        }
+
         try {
             const docRef = doc(db, 'tournaments', tournamentId);
             const docSnap = await getDoc(docRef);
@@ -1089,6 +1596,17 @@
             if (docSnap.exists()) {
                 currentTournamentData = { id: docSnap.id, ...docSnap.data() };
                 renderTournamentDetails(currentTournamentData);
+
+                // Set up real-time listener for bracket updates
+                tournamentListener = onSnapshot(docRef, (doc) => {
+                    if (doc.exists()) {
+                        const updatedData = { id: doc.id, ...doc.data() };
+                        currentTournamentData = updatedData;
+                        renderTournamentDetails(updatedData);
+                    }
+                }, (error) => {
+                    console.error("Error in tournament listener:", error);
+                });
             } else {
                 showModalMessage(`Tournament ${tournamentId} not found.`);
                 navigateTo('home');
@@ -1103,46 +1621,55 @@
     }
 
     function renderTournamentDetails(data) {
+        // Determine if this is a team tournament first
+        const isTeamTournament = data.tournamentFormat === '2v2' || data.tournamentFormat === '3v3';
+
         document.getElementById('detailsTournamentName').textContent = data.tournamentName || 'N/A';
         document.getElementById('detailsGameName').textContent = data.gameName || 'N/A';
-        document.getElementById('detailsTournamentFormat').textContent = data.tournamentFormat || 'N/A';
+
+        // Display tournament format with bracket format for team tournaments
+        let formatDisplay = data.tournamentFormat || 'N/A';
+        if (isTeamTournament && data.bracketFormat) {
+            formatDisplay = `${data.tournamentFormat} (${data.bracketFormat})`;
+        }
+        document.getElementById('detailsTournamentFormat').textContent = formatDisplay;
         document.getElementById('detailsMatchFormat').textContent = data.matchFormat || 'N/A';
         document.getElementById('detailsStartDate').textContent = data.startDate ? data.startDate.toDate().toLocaleString() : 'N/A';
-        
+
         const statusEl = document.getElementById('detailsStatus');
         const countdownTimer = document.getElementById('countdownTimer');
         const countdownDisplay = document.getElementById('countdownDisplay');
-        
+
         // Clear any existing countdown interval
         if (window.countdownInterval) {
             clearInterval(window.countdownInterval);
         }
-        
+
         if (data.status === 'registrationClosed' && data.registrationClosedAt) {
             const registrationClosedTime = data.registrationClosedAt.toDate();
             const startTime = new Date(registrationClosedTime.getTime() + (30 * 60 * 1000)); // 30 minutes after registration closed
-            
+
             statusEl.textContent = 'REGISTRATION CLOSED';
             statusEl.className = 'tag-cyber tag-cyber-yellow';
-            
+
             // Show countdown timer
             countdownTimer.style.display = 'block';
-            
+
             // Update countdown every second
             window.countdownInterval = setInterval(() => {
                 const now = new Date();
                 const timeLeft = startTime - now;
-                
+
                 if (timeLeft <= 0) {
                     clearInterval(window.countdownInterval);
                     countdownTimer.style.display = 'none';
                     return;
                 }
-                
+
                 const hours = Math.floor(timeLeft / (1000 * 60 * 60));
                 const minutes = Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60));
                 const seconds = Math.floor((timeLeft % (1000 * 60)) / 1000);
-                
+
                 countdownDisplay.textContent = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
             }, 1000);
         } else {
@@ -1150,12 +1677,22 @@
             statusEl.textContent = data.status ? data.status.toUpperCase() : 'N/A';
             statusEl.className = `tag-cyber ${data.status === 'live' ? 'tag-cyber-red' : (data.status === 'upcoming' ? 'tag-cyber-green' : 'tag-cyber')}`;
         }
-        
+
         document.getElementById('detailsEntryFee').textContent = data.entryFeeAmount == 0 ? 'FREE' : `${data.entryFeeAmount} ${data.entryFeeToken}`;
         document.getElementById('detailsCreatorAddress').textContent = data.creatorAddress ? truncateAddress(data.creatorAddress) : 'N/A';
         document.getElementById('detailsPrizePool').textContent = data.prizePool || 'N/A';
-        
-        const participantCount = data.participants ? data.participants.length : 0;
+
+        // Calculate participant count based on tournament type
+        let participantCount = 0;
+
+        if (isTeamTournament) {
+            // For team tournaments, count teams (not individual players)
+            participantCount = data.teamParticipants ? data.teamParticipants.length : 0;
+        } else {
+            // For individual tournaments, count individual participants
+            participantCount = data.participants ? data.participants.length : 0;
+        }
+
         document.getElementById('detailsParticipants').textContent = participantCount;
         document.getElementById('participantsCountDisplay').textContent = participantCount;
         document.getElementById('detailsMaxEntries').textContent = data.maxEntries == 0 ? 'Unlimited' : (data.maxEntries || 'N/A');
@@ -1213,16 +1750,59 @@
 
         const participantsListEl = document.getElementById('participantsList');
         participantsListEl.innerHTML = ''; // Clear previous
+
         if(participantCount > 0) {
-            data.participants.slice(0, 20).forEach(pAddr => { // Show first 20
-                const pTag = document.createElement('span');
-                pTag.className = 'tag-cyber text-xs';
-                pTag.textContent = truncateAddress(pAddr);
-                participantsListEl.appendChild(pTag);
-            });
-            if(participantCount > 20) participantsListEl.innerHTML += `<p class="w-full text-xs text-gray-400 mt-2">...and ${participantCount - 20} more.</p>`;
+            if (isTeamTournament && data.teamParticipants) {
+                // Display team information for team tournaments
+                data.teamParticipants.slice(0, 20).forEach(team => { // Show first 20 teams
+                    const teamContainer = document.createElement('div');
+                    teamContainer.className = 'mb-2 p-2 border border-cyan-700/30 rounded bg-cyan-900/10';
+
+                    const teamNameEl = document.createElement('div');
+                    teamNameEl.className = 'text-cyan-300 font-semibold text-sm mb-1';
+                    teamNameEl.textContent = team.name || 'Unnamed Team';
+                    teamContainer.appendChild(teamNameEl);
+
+                    const membersEl = document.createElement('div');
+                    membersEl.className = 'flex flex-wrap gap-1';
+
+                    if (team.members && team.members.length > 0) {
+                        team.members.forEach(memberAddr => {
+                            const memberTag = document.createElement('span');
+                            memberTag.className = 'tag-cyber text-xs';
+                            memberTag.textContent = truncateAddress(memberAddr);
+                            membersEl.appendChild(memberTag);
+                        });
+                    } else {
+                        const noMembersTag = document.createElement('span');
+                        noMembersTag.className = 'text-xs text-gray-400';
+                        noMembersTag.textContent = 'No members listed';
+                        membersEl.appendChild(noMembersTag);
+                    }
+
+                    teamContainer.appendChild(membersEl);
+                    participantsListEl.appendChild(teamContainer);
+                });
+
+                if(participantCount > 20) {
+                    participantsListEl.innerHTML += `<p class="w-full text-xs text-gray-400 mt-2">...and ${participantCount - 20} more teams.</p>`;
+                }
+            } else if (data.participants) {
+                // Display individual participants for individual tournaments
+                data.participants.slice(0, 20).forEach(pAddr => { // Show first 20
+                    const pTag = document.createElement('span');
+                    pTag.className = 'tag-cyber text-xs';
+                    pTag.textContent = truncateAddress(pAddr);
+                    participantsListEl.appendChild(pTag);
+                });
+
+                if(participantCount > 20) {
+                    participantsListEl.innerHTML += `<p class="w-full text-xs text-gray-400 mt-2">...and ${participantCount - 20} more.</p>`;
+                }
+            }
         } else {
-            participantsListEl.innerHTML = '<p class="w-full text-sm text-gray-400">No participants yet.</p>';
+            const noParticipantsText = isTeamTournament ? 'No teams yet.' : 'No participants yet.';
+            participantsListEl.innerHTML = `<p class="w-full text-sm text-gray-400">${noParticipantsText}</p>`;
         }
 
         const joinBtn = document.getElementById('joinTournamentBtn');
@@ -1230,15 +1810,29 @@
         joinBtn.classList.remove('btn-cyber-primary', 'btn-cyber-secondary'); // Reset classes
 
         if (data.status === 'upcoming') {
-            if (currentUserAddress && data.participants && data.participants.includes(currentUserAddress)) {
-                joinBtn.textContent = 'Already Joined';
-                joinBtn.classList.add('btn-cyber-secondary'); // Or a different style for "already joined"
+            const currentUserWalletAddress = currentUserAddress?.toLowerCase();
+            let userAlreadyJoined = false;
+
+            if (currentUserWalletAddress) {
+                if (isTeamTournament && data.teamParticipants) {
+                    // Check if user is already in any team
+                    userAlreadyJoined = data.teamParticipants.some(team =>
+                        team.members && team.members.includes(currentUserWalletAddress)
+                    );
+                } else if (data.participants) {
+                    // Check individual participants
+                    userAlreadyJoined = data.participants.includes(currentUserWalletAddress);
+                }
+            }
+
+            if (userAlreadyJoined) {
+                joinBtn.textContent = isTeamTournament ? 'Already in Team' : 'Already Joined';
+                joinBtn.classList.add('btn-cyber-secondary');
             } else if (data.maxEntries != 0 && participantCount >= data.maxEntries) {
                 joinBtn.textContent = 'Tournament Full';
                 joinBtn.classList.add('btn-cyber-secondary');
-            }
-            else {
-                joinBtn.textContent = 'Join Tournament';
+            } else {
+                joinBtn.textContent = isTeamTournament ? 'Join as Team' : 'Join Tournament';
                 joinBtn.disabled = false;
                 joinBtn.classList.add('btn-cyber-primary');
             }
@@ -1253,25 +1847,130 @@
         // Show/hide bracket section based on tournament status and start time
         const bracketSection = document.getElementById('bracketSection');
         const bracketContainer = document.getElementById('bracketContainer');
-        
-        if (data.status === 'live' || data.status === 'registrationClosed') {
+
+        if (data.status === 'live' || data.status === 'registrationClosed' || data.status === 'completed') {
             bracketSection.style.display = 'block';
             if (data.bracketData) {
+                // Debug logging
+                console.log('Rendering bracket for tournament:', data.id);
+                console.log('Bracket data format:', data.bracketData.format);
+                console.log('Bracket data structure:', {
+                    format: data.bracketData.format,
+                    hasRounds: !!data.bracketData.rounds,
+                    roundsCount: data.bracketData.rounds?.length,
+                    hasMatchesById: !!data.bracketData.matchesById,
+                    matchesCount: Object.keys(data.bracketData.matchesById || {}).length,
+                    hasParticipants: !!data.bracketData.participants,
+                    participantsCount: data.bracketData.participants?.length
+                });
+                console.log('BracketView component available:', !!window.BracketView);
+
                 // Initialize bracket view using React
                 bracketContainer.innerHTML = ''; // Clear placeholder
-                const root = ReactDOM.createRoot(bracketContainer);
+
+                // Always create a new root to avoid conflicts between tournaments
+                if (window.bracketRoot) {
+                    try {
+                        window.bracketRoot.unmount();
+                    } catch (e) {
+                        console.warn('Error unmounting previous bracket root:', e);
+                    }
+                }
+                window.bracketRoot = ReactDOM.createRoot(bracketContainer);
+
                 const bracketView = React.createElement(window.BracketView, {
                     tournamentId: data.id,
                     currentUserAddress: currentUserAddress,
                     bracketData: data.bracketData,
                     tournamentData: data
                 });
-                root.render(React.createElement(React.StrictMode, null, bracketView));
+
+                // Use new root to render
+                try {
+                    window.bracketRoot.render(React.createElement(React.StrictMode, null, bracketView));
+                    console.log('✅ Bracket rendered successfully');
+                } catch (error) {
+                    console.error('❌ Error rendering bracket:', error);
+                    bracketContainer.innerHTML = '<p class="text-red-400">Error displaying bracket. Check console for details.</p>';
+                }
             } else {
                 bracketContainer.innerHTML = '<p class="text-gray-400">Bracket is being generated...</p>';
             }
         } else {
             bracketSection.style.display = 'none';
+        }
+
+        // Show/hide admin control section based on whether current user is the tournament creator
+        const adminControlSection = document.getElementById('adminControlSection');
+        const adminControlContainer = document.getElementById('adminControlContainer');
+
+        console.log('Admin control check:', {
+            currentUserAddress,
+            creatorAddress: data.creatorAddress,
+            currentUserAddressLower: currentUserAddress?.toLowerCase(),
+            creatorAddressLower: data.creatorAddress?.toLowerCase(),
+            addressMatch: currentUserAddress && data.creatorAddress &&
+                currentUserAddress.toLowerCase() === data.creatorAddress.toLowerCase(),
+            adminControlPanelAvailable: !!window.AdminControlPanel,
+            tournamentId: data.id,
+            tournamentName: data.tournamentName
+        });
+
+        if (currentUserAddress && data.creatorAddress &&
+            currentUserAddress.toLowerCase() === data.creatorAddress.toLowerCase()) {
+
+            // Check if AdminControlPanel component is available
+            if (!window.AdminControlPanel) {
+                console.warn('AdminControlPanel component not available. Attempting to retry in 1 second...');
+                adminControlSection.style.display = 'block';
+                adminControlContainer.innerHTML = '<p class="text-yellow-400">Loading admin controls...</p>';
+
+                // Retry after a short delay to allow bundles to load
+                setTimeout(() => {
+                    if (window.AdminControlPanel) {
+                        console.log('AdminControlPanel now available, retrying render...');
+                        renderTournamentDetails(data); // Re-render with admin controls
+                    } else {
+                        console.error('AdminControlPanel component still not available after retry.');
+                        adminControlContainer.innerHTML = '<p class="text-red-400">Admin controls failed to load. Please refresh the page.</p>';
+                    }
+                }, 1000);
+                return;
+            }
+
+            adminControlSection.style.display = 'block';
+
+            // Show debug button for troubleshooting
+            const debugBtn = document.getElementById('debugAdminBtn');
+            if (debugBtn) debugBtn.style.display = 'inline-block';
+
+            // Clear previous admin controls
+            adminControlContainer.innerHTML = '';
+
+            try {
+                // Create root only if it doesn't exist
+                if (!window.adminRoot) {
+                    window.adminRoot = ReactDOM.createRoot(adminControlContainer);
+                }
+
+                const adminPanel = React.createElement(window.AdminControlPanel, {
+                    tournament: data,
+                    currentUserAddress: currentUserAddress
+                });
+
+                // Use existing root to render
+                window.adminRoot.render(React.createElement(React.StrictMode, null, adminPanel));
+                console.log('✅ Admin controls rendered successfully');
+            } catch (error) {
+                console.error('❌ Error rendering admin controls:', error);
+                adminControlContainer.innerHTML = '<p class="text-red-400">Error loading admin controls. Check console for details.</p>';
+            }
+        } else {
+            adminControlSection.style.display = 'none';
+
+            // Hide debug button when admin controls are not shown
+            const debugBtn = document.getElementById('debugAdminBtn');
+            if (debugBtn) debugBtn.style.display = 'none';
         }
     }
 
@@ -1281,12 +1980,12 @@
         }
         const parts = feeString.trim().split(/\s+/);
         const amount = parseFloat(parts[0]);
-        const token = parts.length > 1 ? parts[1].toUpperCase() : 'RON'; 
+        const token = parts.length > 1 ? parts[1].toUpperCase() : 'RON';
 
         if (isNaN(amount) || amount < 0) {
             return { amount: 0, token: 'FREE', amountHex: '0x0' };
         }
-        
+
         let amountHex = '0x0';
         if (token === 'RON' && amount > 0) {
             // IMPORTANT: For production, use a BigNumber library for wei conversion!
@@ -1300,26 +1999,106 @@
 
     async function handleJoinTournament() {
         const joinBtn = document.getElementById('joinTournamentBtn');
-        joinBtn.disabled = true; 
+        joinBtn.disabled = true;
 
         if (!currentUserAddress) {
             showModalMessage("Please connect your wallet to join.");
-            joinBtn.disabled = false; 
+            joinBtn.disabled = false;
             return;
+        }
+
+        // Check if this is a team tournament
+        if (currentTournamentData && (currentTournamentData.tournamentFormat === '2v2' || currentTournamentData.tournamentFormat === '3v3')) {
+            const teamSize = currentTournamentData.tournamentFormat === '2v2' ? 2 : 3;
+            showTeamFormationModal(teamSize);
+            joinBtn.disabled = false;
+            return;
+        }
+
+        // For individual tournaments, proceed with normal join logic
+        await processJoinTournament();
+    }
+
+    async function processJoinTournament(teamData = null) {
+        const joinBtn = document.getElementById('joinTournamentBtn');
+        joinBtn.disabled = true;
+
+        // Check if user is authenticated with Firebase
+        if (!window.currentUser) {
+            // Try to authenticate now if not already done
+            try {
+                showModalMessage("Authenticating...", 0);
+                const userCredential = await signInAnonymously(window.auth);
+                console.log('Anonymous authentication successful', userCredential.user.uid);
+                window.currentUser = userCredential.user;
+
+                // Wait a moment for the auth token to be ready
+                await new Promise(resolve => setTimeout(resolve, 1000));
+            } catch (authError) {
+                console.error('Authentication failed:', authError);
+                showModalMessage("Authentication failed. Please refresh the page and try again.");
+                joinBtn.disabled = false;
+                return;
+            }
+        }
+
+        console.log('Current user authenticated:', window.currentUser.uid);
+
+        // Check if Ronin Wallet extension is still available
+        const provider = getRoninProvider();
+        if (!provider) {
+            showModalMessage("Ronin Wallet not detected. Please ensure it's installed and refresh the page.");
+            joinBtn.disabled = false;
+            return;
+        }
+
+        // Test if extension context is still valid
+        try {
+            await provider.request({ method: 'eth_accounts' });
+        } catch (contextError) {
+            if (contextError.message && contextError.message.includes('Extension context invalidated')) {
+                showModalMessage("Ronin Wallet extension needs to be refreshed. Please refresh this page and try again.");
+                joinBtn.disabled = false;
+                return;
+            }
         }
 
         if (!currentTournamentData || !currentTournamentId) {
             showModalMessage("No tournament selected or data loaded.");
-            joinBtn.disabled = false; 
+            joinBtn.disabled = false;
             return;
         }
 
-        if (currentTournamentData.participants && currentTournamentData.participants.includes(currentUserAddress)) {
+        // Check if user has already joined using wallet address
+        const currentUserWalletAddress = currentUserAddress?.toLowerCase();
+        if (!currentUserWalletAddress) {
+            showModalMessage("Please connect your wallet to join the tournament.");
+            joinBtn.disabled = false;
+            return;
+        }
+
+        // For team tournaments, check if user is already in any team
+        if (teamData && currentTournamentData.teamParticipants) {
+            const existingTeam = currentTournamentData.teamParticipants.find(team =>
+                team.members && team.members.includes(currentUserWalletAddress)
+            );
+            if (existingTeam) {
+                showModalMessage("You have already joined this tournament as part of a team.");
+                joinBtn.disabled = false;
+                return;
+            }
+        } else if (currentTournamentData.participants && currentTournamentData.participants.includes(currentUserWalletAddress)) {
             showModalMessage("You have already joined this tournament.");
+            joinBtn.disabled = false;
             return;
         }
 
-        if (currentTournamentData.maxEntries != 0 && currentTournamentData.participants.length >= currentTournamentData.maxEntries) {
+        // Check tournament capacity
+        const currentParticipantCount = teamData ?
+            (currentTournamentData.teamParticipants?.length || 0) :
+            (currentTournamentData.participants?.length || 0);
+
+        if (currentTournamentData.maxEntries != 0 && currentParticipantCount >= currentTournamentData.maxEntries) {
             showModalMessage("Sorry, this tournament is already full.");
             joinBtn.disabled = false;
             if(currentTournamentId) await loadTournamentDetails(currentTournamentId);
@@ -1331,11 +2110,11 @@
 
         try {
             joinBtn.textContent = 'Processing...';
-            
+
             // Handle paid entry
             if (feeInfo.amount > 0 && feeInfo.token !== 'FREE') {
-                showModalMessage(`Processing ${feeInfo.amount} ${feeInfo.token} entry fee... Please confirm in your wallet.`, 0);
-                
+                showModalMessage(`Processing ${feeInfo.amount} ${feeInfo.token} entry fee... Please confirm in your wallet. Note: You'll need additional RON for gas fees.`, 0);
+
                 const provider = await getRoninProvider();
                 if (!provider) {
                     throw new Error("Ronin Wallet provider not found.");
@@ -1344,25 +2123,186 @@
                 if (feeInfo.token === 'RON') {
                     const txParams = {
                         from: currentUserAddress,
-                        to: currentTournamentData.creatorAddress, 
-                        value: feeInfo.amountHex, 
+                        to: currentTournamentData.creatorAddress,
+                        value: feeInfo.amountHex
                     };
-                    transactionHash = await provider.request({ 
-                        method: 'eth_sendTransaction', 
-                        params: [txParams] 
+
+                    console.log('Transaction parameters:', {
+                        from: txParams.from,
+                        to: txParams.to,
+                        value: txParams.value,
+                        entryFeeAmount: feeInfo.amount,
+                        entryFeeToken: feeInfo.token
                     });
+
+                    // Check user's RON balance before attempting transaction
+                    try {
+                        const balance = await provider.request({
+                            method: 'eth_getBalance',
+                            params: [currentUserAddress, 'latest']
+                        });
+
+                        console.log('Raw balance response:', balance);
+
+                        // Handle different balance response formats
+                        let balanceInWei;
+                        if (typeof balance === 'string') {
+                            balanceInWei = BigInt(balance);
+                        } else if (typeof balance === 'number') {
+                            balanceInWei = BigInt(balance);
+                        } else {
+                            console.warn('Unexpected balance format:', typeof balance, balance);
+                            balanceInWei = BigInt(0);
+                        }
+
+                        const balanceInRON = Number(balanceInWei) / (10**18);
+                        console.log(`User RON balance: ${balanceInRON.toFixed(6)} RON (${balanceInWei.toString()} wei)`);
+
+                        if (balanceInRON < feeInfo.amount + 0.001) { // Entry fee + minimum gas estimate
+                            console.warn(`Balance check suggests insufficient funds: ${balanceInRON.toFixed(6)} RON < ${(feeInfo.amount + 0.001).toFixed(6)} RON required`);
+                            // Don't throw error, just warn - balance check might be inaccurate
+                            console.warn('Proceeding with transaction despite balance warning...');
+                        }
+                    } catch (balanceError) {
+                        console.warn('Could not check balance:', balanceError);
+                        // Continue with transaction attempt even if balance check fails
+                    }
+
+                    // Detect Ronin wallet version for compatibility
+                    let walletVersion = 'unknown';
+                    try {
+                        if (window.ronin && window.ronin.version) {
+                            walletVersion = window.ronin.version;
+                        } else if (window.ethereum && window.ethereum.isRonin) {
+                            walletVersion = 'legacy';
+                        }
+                        console.log(`Detected Ronin wallet version: ${walletVersion}`);
+
+                        // Warn about older versions
+                        if (walletVersion === 'legacy' || walletVersion.startsWith('1.')) {
+                            console.warn('Older Ronin wallet version detected. Consider updating for better compatibility.');
+                            showModalMessage(`Older Ronin wallet detected (${walletVersion}). For best experience, consider updating to version 2.6.0 or later. Transaction will proceed with compatibility mode.`, 3000);
+                        }
+                    } catch (e) {
+                        console.warn('Could not detect wallet version');
+                    }
+
+                    try {
+                        // Use different transaction methods based on wallet version
+                        if (walletVersion === 'legacy' || walletVersion.startsWith('1.')) {
+                            console.log('Using legacy transaction method for older Ronin wallet');
+                            // For older versions, try with explicit gas limit
+                            const gasLimit = await provider.request({
+                                method: 'eth_estimateGas',
+                                params: [txParams]
+                            }).catch(() => '0x5208'); // Default 21000 gas for simple transfer
+
+                            const txParamsWithGas = {
+                                ...txParams,
+                                gas: gasLimit
+                            };
+
+                            transactionHash = await provider.request({
+                                method: 'eth_sendTransaction',
+                                params: [txParamsWithGas]
+                            });
+                        } else {
+                            console.log('Using modern transaction method');
+                            transactionHash = await provider.request({
+                                method: 'eth_sendTransaction',
+                                params: [txParams]
+                            });
+                        }
+                    } catch (txError) {
+                        // Handle different types of transaction errors
+                        console.error('Transaction error details:', txError);
+
+                        // Check if extension context was invalidated (common with wallet updates/reloads)
+                        if (txError.message && txError.message.includes('Extension context invalidated')) {
+                            throw new Error("Ronin Wallet extension was reloaded or updated. Please refresh this page and try again.");
+                        }
+
+                        // Check if user rejected the transaction
+                        if (txError.code === 4001) {
+                            throw new Error("Transaction was rejected by user.");
+                        }
+
+                        // Check if it's insufficient funds
+                        if (txError.message && txError.message.toLowerCase().includes('insufficient funds')) {
+                            throw new Error("Insufficient RON balance. Please add more RON to your wallet for the entry fee and gas costs.");
+                        }
+
+                        // Check if it's a gas estimation error
+                        if (txError.message && (
+                            txError.message.includes('gas required exceeds allowance') ||
+                            txError.message.includes('out of gas') ||
+                            txError.message.includes('gas limit')
+                        )) {
+                            throw new Error("Transaction failed due to gas limit. Please try again or contact support.");
+                        }
+
+                        // For network or RPC errors, provide helpful message
+                        if (txError.message && (
+                            txError.message.includes('network') ||
+                            txError.message.includes('rpc') ||
+                            txError.message.includes('connection')
+                        )) {
+                            throw new Error("Network error. Please check your connection and try again.");
+                        }
+
+                        // Special handling for older wallet versions
+                        if (walletVersion === 'legacy' || walletVersion.startsWith('1.')) {
+                            if (txError.message && txError.message.includes('ronin_getFreeGasRequests')) {
+                                throw new Error("Transaction failed. Your Ronin wallet version may not be fully compatible. Please update to the latest version or ensure you have sufficient RON for gas fees.");
+                            }
+                        }
+
+                        // For any other error, provide a generic but helpful message
+                        throw new Error(`Transaction failed: ${txError.message || 'Unknown error'}. Please ensure you have sufficient RON for both the entry fee and gas costs.`);
+                    }
+
+                    if (!transactionHash) {
+                        throw new Error("Transaction failed to send. Please try again.");
+                    }
+
                     showModalMessage(`Entry fee transaction sent! Hash: ${truncateAddress(transactionHash)}. Waiting for confirmation...`, 0);
+
+                    // Ensure user is authenticated before calling Cloud Function
+                    if (!window.currentUser) {
+                        throw new Error("Authentication required. Please refresh the page and try again.");
+                    }
+
+                    console.log('Calling verifyPayment with user:', window.currentUser.uid);
+
+                    // Wait for auth token to be ready and call verifyPayment function
+                    await window.currentUser.getIdToken(true); // Force refresh the token
+                    const verifyPayment = httpsCallable(functions, 'verifyPayment');
+                    const verificationResult = await verifyPayment({
+                        transactionHash,
+                        tournamentId: currentTournamentId
+                    });
+
+                    if (verificationResult.data.status === 'failed') {
+                        throw new Error(verificationResult.data.message);
+                    }
+
+                    if (verificationResult.data.status === 'processing') {
+                        showModalMessage(`Transaction is being processed. ${verificationResult.data.message}`, 0);
+                        return;
+                    }
                 } else {
                     // ERC20 Token handling would go here
                     throw new Error(`ERC20 token (${feeInfo.token}) transactions require Cloud Function implementation.`);
                 }
             } else {
                 showModalMessage(`Joining "${currentTournamentData.tournamentName}" (Free Entry)...`, 0);
+                // For free tournaments, we don't need payment verification
+                transactionHash = null;
             }
 
             // Update Firestore
             const tournamentRef = doc(db, 'tournaments', currentTournamentId);
-            
+
             try {
                 await runTransaction(db, async (transaction) => {
                     const sfDoc = await transaction.get(tournamentRef);
@@ -1371,25 +2311,98 @@
                     }
 
                     const currentData = sfDoc.data();
-                    if (currentData.participants.includes(currentUserAddress)) {
-                        throw new Error("You have already joined this tournament.");
-                    }
 
-                    if (currentData.maxEntries != 0 && currentData.participantCount >= currentData.maxEntries) {
-                        throw new Error("Tournament is full.");
-                    }
+                    if (teamData) {
+                        // Handle team tournament registration
+                        const existingTeam = (currentData.teamParticipants || []).find(team =>
+                            team.members && team.members.includes(currentUserWalletAddress)
+                        );
+                        if (existingTeam) {
+                            throw new Error("You have already joined this tournament as part of a team.");
+                        }
 
-                    transaction.update(tournamentRef, {
-                        participants: arrayUnion(currentUserAddress),
-                        participantCount: increment(1),
-                        ...(transactionHash && {
-                            transactionHashes: arrayUnion({
-                                user: currentUserAddress,
-                                hash: transactionHash,
-                                timestamp: Timestamp.now()
+                        if (currentData.maxEntries != 0 && (currentData.teamParticipants?.length || 0) >= currentData.maxEntries) {
+                            throw new Error("Tournament is full.");
+                        }
+
+                        // Create team object with additional server-side validation
+                        const teamId = `team_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+                        const teammates = teamData.teammates || [];
+
+                        // Server-side validation: Check for duplicate addresses and self-inclusion
+                        const allTeamMembers = [currentUserWalletAddress, ...teammates];
+                        const uniqueMembers = new Set(allTeamMembers.map(addr => addr.toLowerCase()));
+
+                        if (uniqueMembers.size !== allTeamMembers.length) {
+                            throw new Error("Duplicate wallet addresses detected in team. Each team member must have a unique wallet address.");
+                        }
+
+                        // Validate team size based on tournament format
+                        const expectedTeamSize = currentData.tournamentFormat === '2v2' ? 2 : currentData.tournamentFormat === '3v3' ? 3 : 0;
+                        if (expectedTeamSize > 0 && allTeamMembers.length !== expectedTeamSize) {
+                            throw new Error(`${currentData.tournamentFormat} tournaments require exactly ${expectedTeamSize} team members. Found ${allTeamMembers.length}.`);
+                        }
+
+                        // Check if any team member is already in another team in this tournament
+                        const existingTeams = currentData.teamParticipants || [];
+                        for (const existingTeam of existingTeams) {
+                            if (existingTeam.members) {
+                                const conflictingMember = allTeamMembers.find(member =>
+                                    existingTeam.members.some(existingMember =>
+                                        existingMember.toLowerCase() === member.toLowerCase()
+                                    )
+                                );
+                                if (conflictingMember) {
+                                    throw new Error(`Wallet address ${conflictingMember} is already part of another team in this tournament.`);
+                                }
+                            }
+                        }
+
+                        const teamMembers = allTeamMembers;
+                        const teamName = teamData.teamName || `Team ${(currentData.teamParticipants?.length || 0) + 1}`;
+
+                        const newTeam = {
+                            id: teamId,
+                            name: teamName,
+                            members: teamMembers,
+                            captain: currentUserWalletAddress,
+                            joinType: teamData.joinType,
+                            createdAt: Timestamp.now()
+                        };
+
+                        transaction.update(tournamentRef, {
+                            teamParticipants: arrayUnion(newTeam),
+                            participantCount: increment(1),
+                            ...(transactionHash && {
+                                transactionHashes: arrayUnion({
+                                    user: currentUserAddress,
+                                    hash: transactionHash,
+                                    timestamp: Timestamp.now()
+                                })
                             })
-                        })
-                    });
+                        });
+                    } else {
+                        // Handle individual tournament registration
+                        if (currentData.participants.includes(currentUserWalletAddress)) {
+                            throw new Error("You have already joined this tournament.");
+                        }
+
+                        if (currentData.maxEntries != 0 && currentData.participantCount >= currentData.maxEntries) {
+                            throw new Error("Tournament is full.");
+                        }
+
+                        transaction.update(tournamentRef, {
+                            participants: arrayUnion(currentUserWalletAddress),
+                            participantCount: increment(1),
+                            ...(transactionHash && {
+                                transactionHashes: arrayUnion({
+                                    user: currentUserAddress,
+                                    hash: transactionHash,
+                                    timestamp: Timestamp.now()
+                                })
+                            })
+                        });
+                    }
                 });
 
                 showModalMessage(`Successfully joined "${currentTournamentData.tournamentName}"!`);
@@ -1406,14 +2419,15 @@
             showModalMessage(`Failed to join: ${error.message || 'An error occurred.'}`);
             if(currentTournamentId) {
                 await loadTournamentDetails(currentTournamentId);
-            } else {
-                joinBtn.disabled = false;
             }
+        } finally {
+            joinBtn.disabled = false;
+            joinBtn.textContent = 'Join Tournament';
         }
     }
-    
+
     async function loadMyTournaments() {
-        if (!currentUserAddress) {
+        if (!currentUserAddress || !window.currentUser) {
             document.getElementById('createdTournamentsList').innerHTML = '<p class="text-gray-500">Connect your wallet to see your tournaments.</p>';
             document.getElementById('joinedTournamentsList').innerHTML = '<p class="text-gray-500">Connect your wallet to see tournaments you joined.</p>';
             return;
@@ -1424,8 +2438,10 @@
         createdListEl.innerHTML = '<p class="text-gray-400">Loading your created tournaments...</p>';
         joinedListEl.innerHTML = '<p class="text-gray-400">Loading tournaments you\'ve joined...</p>';
 
+        const currentUserWalletAddress = currentUserAddress.toLowerCase();
+
         try {
-            // Created Tournaments
+            // Created Tournaments (use wallet address for creator)
             const createdSnapshot = await getDocs(query(
                 collection(db, 'tournaments'),
                 where('creatorAddress', '==', currentUserAddress),
@@ -1440,10 +2456,10 @@
                 });
             }
 
-            // Joined Tournaments
+            // Joined Tournaments (use wallet address for participants)
             const joinedSnapshot = await getDocs(query(
                 collection(db, 'tournaments'),
-                where('participants', 'array-contains', currentUserAddress),
+                where('participants', 'array-contains', currentUserWalletAddress),
                 orderBy('startDate', 'desc')
             ));
             joinedListEl.innerHTML = ''; // Clear loading
@@ -1467,7 +2483,7 @@
             joinedListEl.innerHTML = '<p class="text-red-400">Error loading joined tournaments.</p>';
         }
     }
-    
+
     function handleSearch() {
         const searchTerm = searchInput.value.trim();
         // For now, this will just re-trigger a load of upcoming tournaments with a simple name filter.
@@ -1479,8 +2495,106 @@
     }
 
 
+    // Suppress Ronin wallet console errors for free gas requests and extension context issues
+    const originalConsoleError = console.error;
+    console.error = function(...args) {
+        // Filter out the specific Ronin free gas request errors and extension context errors
+        const message = args.join(' ');
+        if (message.includes('ronin_getFreeGasRequests') ||
+            message.includes('JsonRpcEngine: Response has no error or result') ||
+            message.includes('content-script.js') ||
+            message.includes('Extension context invalidated') ||
+            (message.includes('Error:') && message.includes('ronin_getFreeGasRequests'))) {
+            // Silently ignore these errors as they're expected when free gas isn't available or extension is reloaded
+            return;
+        }
+        // Log all other errors normally
+        originalConsoleError.apply(console, args);
+    };
+
+    // Also suppress errors from the window error handler for Ronin wallet
+    const originalWindowError = window.onerror;
+    window.onerror = function(message, source, lineno, colno, error) {
+        if (typeof message === 'string' && (
+            message.includes('ronin_getFreeGasRequests') ||
+            message.includes('JsonRpcEngine: Response has no error or result') ||
+            message.includes('Extension context invalidated') ||
+            source.includes('content-script.js')
+        )) {
+            // Silently ignore Ronin wallet free gas errors and extension context errors
+            return true;
+        }
+        // Handle all other errors normally
+        if (originalWindowError) {
+            return originalWindowError.call(this, message, source, lineno, colno, error);
+        }
+        return false;
+    };
+
+    // Function to check if all required components are loaded
+    function checkComponentsLoaded() {
+        const components = {
+            React: !!window.React,
+            ReactDOM: !!window.ReactDOM,
+            BracketView: !!window.BracketView,
+            AdminControlPanel: !!window.AdminControlPanel,
+            NotificationBadge: !!window.NotificationBadge,
+            NotificationList: !!window.NotificationList
+        };
+
+        console.log('Component availability check:', components);
+
+        // Check for missing critical components
+        const missing = Object.entries(components)
+            .filter(([name, available]) => !available)
+            .map(([name]) => name);
+
+        if (missing.length > 0) {
+            console.warn('Missing components:', missing);
+        }
+
+        return components;
+    }
+
+    // Debug function for admin controls
+    function debugAdminControls() {
+        console.log('=== ADMIN CONTROLS DEBUG ===');
+        console.log('Current user address:', currentUserAddress);
+        console.log('Current tournament data:', currentTournamentData);
+        console.log('Components available:', checkComponentsLoaded());
+
+        if (currentTournamentData) {
+            console.log('Creator address:', currentTournamentData.creatorAddress);
+            console.log('Address match:', currentUserAddress?.toLowerCase() === currentTournamentData.creatorAddress?.toLowerCase());
+        }
+
+        // Try to manually render admin controls
+        if (window.AdminControlPanel && currentTournamentData) {
+            const container = document.getElementById('adminControlContainer');
+            container.innerHTML = '<p class="text-blue-400">Attempting manual render...</p>';
+
+            try {
+                const root = ReactDOM.createRoot(container);
+                const adminPanel = React.createElement(window.AdminControlPanel, {
+                    tournament: currentTournamentData,
+                    currentUserAddress: currentUserAddress
+                });
+                root.render(adminPanel);
+                console.log('✅ Manual admin controls render successful');
+            } catch (error) {
+                console.error('❌ Manual admin controls render failed:', error);
+                container.innerHTML = `<p class="text-red-400">Manual render failed: ${error.message}</p>`;
+            }
+        } else {
+            console.error('Cannot manually render - missing AdminControlPanel or tournament data');
+        }
+    }
+
     // --- Event Listeners ---
     document.addEventListener('DOMContentLoaded', () => {
+        // Check component availability
+        checkComponentsLoaded();
+
         // Check for Firebase config
         if (firebaseConfig.apiKey === "YOUR_API_KEY") {
             showModalMessage("Firebase is not configured. Please update firebaseConfig in the script.", 0);
@@ -1492,7 +2606,7 @@
         }
 
 
-        checkInitialWalletConnection().then(setupWalletListeners); 
+        checkInitialWalletConnection().then(setupWalletListeners);
 
         connectWalletBtn.addEventListener('click', connectWallet);
 
@@ -1524,11 +2638,45 @@
         if(joinBtn) {
             joinBtn.addEventListener('click', handleJoinTournament);
         }
-        
+
         if(searchInput) {
             searchInput.addEventListener('input', handleSearch); // Or 'change' or a dedicated search button
         }
 
+        // Team tournament info toggle
+        const tournamentFormatSelect = document.getElementById('tournamentFormat');
+        if (tournamentFormatSelect) {
+            tournamentFormatSelect.addEventListener('change', toggleTeamFormationSection);
+        }
+
+        // Team formation modal event listeners
+        const closeTeamModal = document.getElementById('closeTeamModal');
+        const cancelJoinTeam = document.getElementById('cancelJoinTeam');
+        const confirmJoinTeam = document.getElementById('confirmJoinTeam');
+        const joinWithTeamRadio = document.getElementById('joinWithTeam');
+        const joinSoloRadio = document.getElementById('joinSolo');
+
+        if (closeTeamModal) {
+            closeTeamModal.addEventListener('click', hideTeamFormationModal);
+        }
+        if (cancelJoinTeam) {
+            cancelJoinTeam.addEventListener('click', hideTeamFormationModal);
+        }
+        if (confirmJoinTeam) {
+            confirmJoinTeam.addEventListener('click', async () => {
+                try {
+                    const teamData = getTeamFormationData();
+                    hideTeamFormationModal();
+                    await processJoinTournament(teamData);
+                } catch (error) {
+                    showModalMessage(`Error: ${error.message}`);
+                }
+            });
+        }
+        if (joinWithTeamRadio && joinSoloRadio) {
+            joinWithTeamRadio.addEventListener('change', toggleTeamFormInterface);
+            joinSoloRadio.addEventListener('change', toggleTeamFormInterface);
+        }
 
         // Initial page load logic (e.g., from hash or default to home)
         const initialPage = window.location.hash ? window.location.hash.substring(1).split('?')[0] : 'home';
@@ -1537,7 +2685,7 @@
         if (window.location.hash.includes('?id=')) {
             initialTournamentId = window.location.hash.split('?id=')[1];
         }
-        
+
         navigateTo(initialPage, { tournamentId: initialTournamentId });
 
 

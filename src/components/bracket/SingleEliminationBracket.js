@@ -1,31 +1,47 @@
 import React, { useState } from 'react';
 import './BracketStyles.css';
 import MatchResultSubmission from './MatchResultSubmission';
+import TournamentWinner from './TournamentWinner';
 
 const SingleEliminationBracket = ({ data, tournamentId, currentUserAddress, isAdmin }) => {
     const { rounds, matchesById, participants } = data;
     const [selectedMatch, setSelectedMatch] = useState(null);
 
+    // Find the tournament winner
+    const getTournamentWinner = () => {
+        if (!rounds || rounds.length === 0) return null;
+
+        const finalRound = rounds[rounds.length - 1];
+        if (!finalRound || !finalRound.matches || finalRound.matches.length === 0) return null;
+
+        const finalMatch = finalRound.matches[0];
+        if (!finalMatch || !finalMatch.winnerId) return null;
+
+        return participants.find(p => p.id === finalMatch.winnerId);
+    };
+
     const renderMatch = (match) => {
         const participant1 = participants.find(p => p.id === match.participant1Id);
         const participant2 = participants.find(p => p.id === match.participant2Id);
-        const winner = participants.find(p => p.id === match.winnerId);
-        const isParticipant = currentUserAddress && 
+        const isParticipant = currentUserAddress &&
             (match.participant1Id === currentUserAddress || match.participant2Id === currentUserAddress);
 
-        const canSubmitResult = isParticipant && 
-            match.status === 'pending' && 
+        const canSubmitResult = isParticipant &&
+            (match.status.toUpperCase() === 'PENDING' || match.status.toLowerCase() === 'ready') &&
             !match.resultSubmissions?.some(sub => sub.submittedBy === currentUserAddress);
 
         return (
-            <div 
-                className={`match-container ${match.status.toLowerCase()} ${selectedMatch?.id === match.id ? 'selected' : ''}`} 
+            <div
+                className={`match-container ${match.status.toLowerCase()} ${selectedMatch?.id === match.id ? 'selected' : ''}`}
                 key={match.id}
                 onClick={() => setSelectedMatch(match)}
             >
                 <div className="match-header">
                     <span className="match-id">{match.identifier || match.id}</span>
-                    {match.status === 'disputed' && (
+                    {match.matchFormat && (
+                        <span className="match-format">{match.matchFormat.toUpperCase()}</span>
+                    )}
+                    {match.status.toUpperCase() === 'DISPUTED' && (
                         <span className="dispute-badge">Disputed</span>
                     )}
                 </div>
@@ -45,7 +61,7 @@ const SingleEliminationBracket = ({ data, tournamentId, currentUserAddress, isAd
                 </div>
                 {canSubmitResult && (
                     <div className="match-actions">
-                        <button 
+                        <button
                             className="btn btn-cyber-secondary text-sm"
                             onClick={(e) => {
                                 e.stopPropagation();
@@ -62,6 +78,7 @@ const SingleEliminationBracket = ({ data, tournamentId, currentUserAddress, isAd
 
     return (
         <div className="bracket-container single-elimination">
+            <TournamentWinner winner={getTournamentWinner()} />
             <div className="bracket-content">
                 {rounds.map((round, roundIndex) => (
                     <div className="round" key={round.id}>
@@ -74,10 +91,10 @@ const SingleEliminationBracket = ({ data, tournamentId, currentUserAddress, isAd
                     </div>
                 ))}
             </div>
-            
+
             {selectedMatch && (
                 <div className="match-details-panel">
-                    <button 
+                    <button
                         className="close-panel-btn"
                         onClick={() => setSelectedMatch(null)}
                     >
@@ -88,6 +105,7 @@ const SingleEliminationBracket = ({ data, tournamentId, currentUserAddress, isAd
                         tournamentId={tournamentId}
                         currentUserAddress={currentUserAddress}
                         isAdmin={isAdmin}
+                        bracketData={data}
                     />
                 </div>
             )}
@@ -95,4 +113,4 @@ const SingleEliminationBracket = ({ data, tournamentId, currentUserAddress, isAd
     );
 };
 
-export default SingleEliminationBracket; 
+export default SingleEliminationBracket;

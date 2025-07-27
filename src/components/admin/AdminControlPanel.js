@@ -106,7 +106,7 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
 
             switch (action) {
                 case 'add':
-                    await addParticipant(tournament.id, newParticipant);
+                    await addParticipant(tournament.id, newParticipant.id);
                     setNewParticipant({ id: '', name: '' });
                     setSuccess('Participant added successfully');
                     break;
@@ -115,7 +115,7 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
                     setSuccess('Participant removed successfully');
                     break;
                 case 'replace':
-                    await replaceParticipant(tournament.id, data.oldParticipantId, replacementParticipant);
+                    await replaceParticipant(tournament.id, data.oldParticipantId, replacementParticipant.id);
                     setReplacementParticipant({ id: '', name: '' });
                     setSuccess('Participant replaced successfully');
                     break;
@@ -130,13 +130,13 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
     return (
         <div className="admin-control-panel">
             <h2>Tournament Admin Controls</h2>
-            
+
             {error && (
                 <div className="error-message">
                     {error}
                 </div>
             )}
-            
+
             {success && (
                 <div className="success-message">
                     {success}
@@ -147,7 +147,7 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
                 <h3>Tournament Controls</h3>
                 <div className="control-buttons">
                     {tournament.status === 'live' && (
-                        <button 
+                        <button
                             className="btn btn-cyber-secondary"
                             onClick={() => handleTournamentAction('pause')}
                         >
@@ -155,7 +155,7 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
                         </button>
                     )}
                     {tournament.status === 'paused' && (
-                        <button 
+                        <button
                             className="btn btn-cyber-secondary"
                             onClick={() => handleTournamentAction('resume')}
                         >
@@ -163,7 +163,7 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
                         </button>
                     )}
                     {tournament.status === 'upcoming' && (
-                        <button 
+                        <button
                             className="btn btn-cyber-secondary"
                             onClick={() => handleTournamentAction('forceStart')}
                         >
@@ -171,14 +171,14 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
                         </button>
                     )}
                     {tournament.status === 'live' && (
-                        <button 
+                        <button
                             className="btn btn-cyber-secondary"
                             onClick={() => handleTournamentAction('forceEnd')}
                         >
                             Force End
                         </button>
                     )}
-                    <button 
+                    <button
                         className="btn btn-cyber-danger"
                         onClick={() => handleTournamentAction('reset')}
                     >
@@ -202,7 +202,7 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
                         value={newParticipant.name}
                         onChange={(e) => setNewParticipant(prev => ({ ...prev, name: e.target.value }))}
                     />
-                    <button 
+                    <button
                         className="btn btn-cyber-primary"
                         onClick={() => handleParticipantAction('add')}
                     >
@@ -223,7 +223,7 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
                         value={replacementParticipant.name}
                         onChange={(e) => setReplacementParticipant(prev => ({ ...prev, name: e.target.value }))}
                     />
-                    <button 
+                    <button
                         className="btn btn-cyber-primary"
                         onClick={() => handleParticipantAction('replace', { oldParticipantId: selectedMatch?.participant1Id })}
                     >
@@ -238,36 +238,36 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
                     <div className="selected-match-controls">
                         <h4>Selected Match: {selectedMatch.id}</h4>
                         <div className="control-buttons">
-                            <button 
+                            <button
                                 className="btn btn-cyber-secondary"
                                 onClick={() => handleMatchAction(selectedMatch, 'forceComplete')}
                             >
                                 Force Complete
                             </button>
-                            <button 
+                            <button
                                 className="btn btn-cyber-secondary"
                                 onClick={() => handleMatchAction(selectedMatch, 'reset')}
                             >
                                 Reset Match
                             </button>
-                            <button 
+                            <button
                                 className="btn btn-cyber-secondary"
                                 onClick={() => handleMatchAction(selectedMatch, 'setStatus', { status: 'ready' })}
                             >
                                 Set Ready
                             </button>
-                            <button 
+                            <button
                                 className="btn btn-cyber-secondary"
-                                onClick={() => handleMatchAction(selectedMatch, 'noShow', { 
-                                    noShowParticipantId: selectedMatch.participant1Id 
+                                onClick={() => handleMatchAction(selectedMatch, 'noShow', {
+                                    noShowParticipantId: selectedMatch.participant1Id
                                 })}
                             >
                                 Mark P1 No-Show
                             </button>
-                            <button 
+                            <button
                                 className="btn btn-cyber-secondary"
-                                onClick={() => handleMatchAction(selectedMatch, 'noShow', { 
-                                    noShowParticipantId: selectedMatch.participant2Id 
+                                onClick={() => handleMatchAction(selectedMatch, 'noShow', {
+                                    noShowParticipantId: selectedMatch.participant2Id
                                 })}
                             >
                                 Mark P2 No-Show
@@ -280,4 +280,4 @@ const AdminControlPanel = ({ tournament, currentUserAddress }) => {
     );
 };
 
-export default AdminControlPanel; 
+export default AdminControlPanel;

@@ -1,25 +1,44 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
-admin.initializeApp();
-const { Web3 } = require('web3');
+const { ethers } = require('ethers');
 
-// Replace with your actual Ronin node URL
-const roninProviderUrl = 'YOUR_RONIN_NODE_URL';
-const web3 = new Web3(roninProviderUrl);
+// Ronin Mainnet RPC URL for better reliability
+const roninProviderUrl = 'https://ronin-mainnet.gateway.pokt.network';
+const web3 = new ethers.providers.JsonRpcProvider({
+    url: roninProviderUrl,
+    headers: {
+    }
+});
 
 exports.verifyPayment = functions.https.onCall(async (data, context) => {
-    // Check if the user is authenticated
-    if (!context.auth) {
+    // Debug logging
+    console.log('verifyPayment called with context:', {
+        auth: context.auth ? { uid: context.auth.uid, token: !!context.auth.token } : null,
+        data: data
+    });
+
+    // Check if the user is authenticated - handle both normal and nested auth
+    let authContext = context.auth;
+    if (!authContext && data.auth) {
+        authContext = data.auth;
+        console.log('Using nested auth context:', { uid: authContext.uid, token: !!authContext.token });
+    }
+
+    if (!authContext) {
+        console.error('Authentication failed: no auth context found');
         return { status: 'failed', message: 'Authentication required.' };
     }
 
-    const userId = context.auth.uid;
-    const transactionHash = data.transactionHash;
-    const tournamentId = data.tournamentId;
+    const userId = authContext.uid;
+    const transactionHash = data.transactionHash || data.data?.transactionHash;
+    const tournamentId = data.tournamentId || data.data?.tournamentId;
 
     if (!transactionHash || !tournamentId) {
+        console.error('Missing transactionHash or tournamentId:', { transactionHash, tournamentId, data });
         return { status: 'failed', message: 'Missing transactionHash or tournamentId.' };
     }
+
+    console.log('Processing payment verification:', { userId, transactionHash, tournamentId });
 
     try {
         // 1. Fetch tournament details from Firestore
@@ -34,7 +53,7 @@ exports.verifyPayment = functions.https.onCall(async (data, context) => {
         const requiredConfirmations = 3;
 
         // 2. Get transaction details from the blockchain
-        const transaction = await web3.eth.getTransaction(transactionHash);
+        const transaction = await web3.getTransaction(transactionHash);
 
         if (!transaction) {
             return { status: 'failed', message: 'Transaction not found on the blockchain.' };
@@ -46,7 +65,7 @@ exports.verifyPayment = functions.https.onCall(async (data, context) => {
         const feeAmount = parseFloat(feeAmountStr);
 
         if (feeTokenSymbol === 'RON') {
-            const expectedWei = web3.utils.toWei(feeAmount.toString(), 'ether');
+            const expectedWei = ethers.utils.parseEther(feeAmount.toString());
             if (BigInt(transaction.value) < BigInt(expectedWei)) {
                 return { status: 'failed', message: `Transaction value (${transaction.value}) is less than required entry fee (${expectedWei} wei).` };
             }
@@ -64,7 +83,7 @@ exports.verifyPayment = functions.https.onCall(async (data, context) => {
             return { status: 'failed', message: 'Transaction is pending and has not been mined yet.' };
         }
 
-        const latestBlock = await web3.eth.getBlockNumber();
+        const latestBlock = await web3.getBlockNumber();
         const confirmations = latestBlock - BigInt(transaction.blockNumber) + BigInt(1);
 
         if (confirmations < requiredConfirmations) {
@@ -76,8 +95,11 @@ exports.verifyPayment = functions.https.onCall(async (data, context) => {
             };
         }
 
-        // 5. Check if user is already a participant
-        if (tournamentData.participants && tournamentData.participants.includes(userId)) {
+        // 5. Get the wallet address from the transaction sender
+        const userWalletAddress = transaction.from.toLowerCase();
+
+        // Check if user is already a participant (using wallet address)
+        if (tournamentData.participants && tournamentData.participants.includes(userWalletAddress)) {
             return { status: 'failed', message: 'User is already a participant in this tournament.' };
         }
 
@@ -94,7 +116,7 @@ exports.verifyPayment = functions.https.onCall(async (data, context) => {
             }
 
             const currentData = doc.data();
-            if (currentData.participants.includes(userId)) {
+            if (currentData.participants.includes(userWalletAddress)) {
                 throw new Error('User already joined while transaction was processing.');
             }
 
@@ -103,10 +125,10 @@ exports.verifyPayment = functions.https.onCall(async (data, context) => {
             }
 
             transaction.update(tournamentRef, {
-                participants: admin.firestore.FieldValue.arrayUnion(userId),
+                participants: admin.firestore.FieldValue.arrayUnion(userWalletAddress),
                 participantCount: admin.firestore.FieldValue.increment(1),
                 transactionHashes: admin.firestore.FieldValue.arrayUnion({
-                    user: userId,
+                    user: userWalletAddress,
                     hash: transactionHash,
                     timestamp: admin.firestore.FieldValue.serverTimestamp()
                 })

@@ -28,17 +28,42 @@ async function generateBracketForTournament(tournamentId) {
       throw new Error('Tournament has no participants');
     }
 
+    // Validate that all participants are wallet addresses (not Firebase UIDs)
+    const validParticipants = tournamentData.participants.filter(participant => {
+      // Wallet addresses are 42 characters long and start with 0x
+      return typeof participant === 'string' &&
+             participant.length === 42 &&
+             participant.startsWith('0x');
+    });
+
+    if (validParticipants.length !== tournamentData.participants.length) {
+      console.warn(`Tournament ${tournamentId}: Found ${tournamentData.participants.length - validParticipants.length} invalid participant IDs (likely Firebase UIDs). Only using ${validParticipants.length} valid wallet addresses.`);
+    }
+
+    if (validParticipants.length === 0) {
+      throw new Error('No valid wallet addresses found in participants');
+    }
+
     // Prepare participants for bracket generation
-    const participants = tournamentData.participants.map((address, index) => ({
-      id: address,
+    const participants = validParticipants.map((address, index) => ({
+      id: address.toLowerCase(), // Ensure consistent lowercase
       name: address,
       seed: index + 1
     }));
 
     console.log('Participants:', participants);
 
-    // Generate bracket data using tournamentFormat
-    const bracketData = generateBracket(participants, tournamentData.tournamentFormat);
+    // Determine the bracket format for team tournaments
+    let bracketFormat = tournamentData.tournamentFormat || 'single-elim';
+
+    // For team tournaments (2v2, 3v3), use the bracket format or default to single-elimination
+    if (tournamentData.tournamentFormat === '2v2' || tournamentData.tournamentFormat === '3v3') {
+        // Use bracketFormat field if specified, otherwise default to single-elimination
+        bracketFormat = tournamentData.bracketFormat || 'single-elim';
+    }
+
+    // Generate bracket data using the determined bracket format
+    const bracketData = generateBracket(participants, bracketFormat);
     console.log('Generated bracket data:', bracketData);
 
     // Update tournament document with bracket data
@@ -70,4 +95,4 @@ generateBracketForTournament(tournamentId)
   .catch((error) => {
     console.error('Failed to generate bracket:', error);
     process.exit(1);
-  }); 
+  });

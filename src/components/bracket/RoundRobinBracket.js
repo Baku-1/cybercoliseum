@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import './BracketStyles.css';
 import MatchResultSubmission from './MatchResultSubmission';
+import TournamentWinner from './TournamentWinner';
 
 const RoundRobinBracket = ({ data, tournamentId, currentUserAddress, isAdmin }) => {
     const { rounds, matchesById, participants } = data;
@@ -10,22 +11,41 @@ const RoundRobinBracket = ({ data, tournamentId, currentUserAddress, isAdmin }) 
         const participant1 = participants.find(p => p.id === match.participant1Id);
         const participant2 = participants.find(p => p.id === match.participant2Id);
         const winner = participants.find(p => p.id === match.winnerId);
-        const isParticipant = currentUserAddress && 
-            (match.participant1Id === currentUserAddress || match.participant2Id === currentUserAddress);
+        // Check if current user is a participant (individual tournaments or team member)
+        let isParticipant = false;
+        if (currentUserAddress) {
+            // Check direct participation (individual tournaments)
+            isParticipant = match.participant1Id === currentUserAddress || match.participant2Id === currentUserAddress;
 
-        const canSubmitResult = isParticipant && 
-            match.status === 'pending' && 
+            // If not directly a participant, check team membership (team tournaments)
+            if (!isParticipant) {
+                // Check if user is a member of participant1's team
+                if (participant1 && participant1.members && Array.isArray(participant1.members)) {
+                    isParticipant = participant1.members.includes(currentUserAddress);
+                }
+                // Check if user is a member of participant2's team
+                if (!isParticipant && participant2 && participant2.members && Array.isArray(participant2.members)) {
+                    isParticipant = participant2.members.includes(currentUserAddress);
+                }
+            }
+        }
+
+        const canSubmitResult = isParticipant &&
+            (match.status.toUpperCase() === 'PENDING' || match.status.toLowerCase() === 'ready') &&
             !match.resultSubmissions?.some(sub => sub.submittedBy === currentUserAddress);
 
         return (
-            <div 
-                className={`match-container ${match.status.toLowerCase()} ${selectedMatch?.id === match.id ? 'selected' : ''}`} 
+            <div
+                className={`match-container ${match.status.toLowerCase()} ${selectedMatch?.id === match.id ? 'selected' : ''}`}
                 key={match.id}
                 onClick={() => setSelectedMatch(match)}
             >
                 <div className="match-header">
                     <span className="match-id">{match.id}</span>
-                    {match.status === 'disputed' && (
+                    {match.matchFormat && (
+                        <span className="match-format">{match.matchFormat.toUpperCase()}</span>
+                    )}
+                    {match.status.toUpperCase() === 'DISPUTED' && (
                         <span className="dispute-badge">Disputed</span>
                     )}
                 </div>
@@ -45,7 +65,7 @@ const RoundRobinBracket = ({ data, tournamentId, currentUserAddress, isAdmin }) 
                 </div>
                 {canSubmitResult && (
                     <div className="match-actions">
-                        <button 
+                        <button
                             className="btn btn-cyber-secondary text-sm"
                             onClick={(e) => {
                                 e.stopPropagation();
@@ -75,7 +95,7 @@ const RoundRobinBracket = ({ data, tournamentId, currentUserAddress, isAdmin }) 
             if (match.winnerId) {
                 const winnerStanding = standings.find(s => s.id === match.winnerId);
                 const loserStanding = standings.find(s => s.id === match.loserId);
-                
+
                 if (winnerStanding) {
                     winnerStanding.wins++;
                     winnerStanding.points += 3; // 3 points for a win
@@ -95,8 +115,21 @@ const RoundRobinBracket = ({ data, tournamentId, currentUserAddress, isAdmin }) 
 
     const standings = calculateStandings();
 
+    // Find the tournament winner
+    const getTournamentWinner = () => {
+        const standings = calculateStandings();
+        if (!standings || standings.length === 0) return null;
+
+        // In round robin, the winner is the participant with the most points
+        const winner = standings[0];
+        if (!winner) return null;
+
+        return participants.find(p => p.id === winner.id);
+    };
+
     return (
         <div className="bracket-container round-robin">
+            <TournamentWinner winner={getTournamentWinner()} />
             <div className="standings-section">
                 <h2>Standings</h2>
                 <table className="standings-table">
@@ -136,10 +169,10 @@ const RoundRobinBracket = ({ data, tournamentId, currentUserAddress, isAdmin }) 
                     </div>
                 ))}
             </div>
-            
+
             {selectedMatch && (
                 <div className="match-details-panel">
-                    <button 
+                    <button
                         className="close-panel-btn"
                         onClick={() => setSelectedMatch(null)}
                     >
@@ -150,6 +183,7 @@ const RoundRobinBracket = ({ data, tournamentId, currentUserAddress, isAdmin }) 
                         tournamentId={tournamentId}
                         currentUserAddress={currentUserAddress}
                         isAdmin={isAdmin}
+                        bracketData={data}
                     />
                 </div>
             )}
@@ -157,4 +191,4 @@ const RoundRobinBracket = ({ data, tournamentId, currentUserAddress, isAdmin }) 
     );
 };
 
-export default RoundRobinBracket; 
+export default RoundRobinBracket;
