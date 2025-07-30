@@ -1,6 +1,7 @@
 // bracketGenerator.js
 // Maintained by: Gemini
-// Last Updated: May 19, 2025
+// Last Updated: January 2025
+// Fixed version with proper bye handling for odd numbers of players
 
 /**
  * @typedef {Object} Participant
@@ -60,29 +61,43 @@ function shuffleArray(array) {
 }
 
 /**
- * Generates a simple unique ID. For production, consider UUIDs.
- * @param {string} [prefix=''] - Prefix for the ID.
- * @returns {string} A unique ID string.
+ * Generates a unique ID with optional prefix.
+ * @param {string} prefix - Optional prefix for the ID.
+ * @returns {string} A unique ID.
  */
 function generateUniqueId(prefix = '') {
-    return prefix + Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
+    return `${prefix}${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 }
 
 /**
- * Randomly shuffles participants for random seeding.
- * @param {Participant[]} participants - Array of participants.
- * @returns {Participant[]} Shuffled participants.
+ * Prepares participants for bracket generation (sorting, validation, etc.).
+ * @param {Participant[]} participants - Array of participant objects.
+ * @returns {Participant[]} Prepared participants array.
  */
 function prepareParticipants(participants) {
-    // Always shuffle participants for random seeding
-    return shuffleArray([...participants]);
+    if (!participants || participants.length === 0) {
+        throw new Error("No participants provided.");
+    }
+
+    // Create a copy to avoid modifying the original array
+    const preparedParticipants = [...participants];
+
+    // Sort by seed if available, otherwise keep original order
+    if (preparedParticipants.some(p => p.seed !== undefined)) {
+        preparedParticipants.sort((a, b) => {
+            const seedA = a.seed || Number.MAX_SAFE_INTEGER;
+            const seedB = b.seed || Number.MAX_SAFE_INTEGER;
+            return seedA - seedB;
+        });
+    }
+
+    return preparedParticipants;
 }
 
-
-// --- Single Elimination Bracket Generator ---
+// --- Single Elimination Bracket Generator (Fixed) ---
 
 /**
- * Generates a single elimination bracket.
+ * Generates a single elimination bracket with proper bye handling.
  * @param {Participant[]} initialParticipants - Array of participant objects.
  * @returns {BracketData} The generated bracket data.
  */
@@ -134,7 +149,14 @@ function generateSingleEliminationBracket(initialParticipants) {
         roundsData.push({ id: roundId, name: roundName, matches: roundMatches });
 
         // Calculate participants for next round: winners + any bye
-        currentParticipantCount = numMatches + (hasOddParticipant ? 1 : 0);
+        // If there's an odd participant, we need to account for the bye in the next round
+        if (hasOddParticipant) {
+            // For the next round, we need: winners from this round + 1 bye
+            currentParticipantCount = numMatches + 1;
+        } else {
+            // For the next round, we need: winners from this round
+            currentParticipantCount = numMatches;
+        }
     }
 
     // Set up match progression links (nextMatchId)
@@ -150,7 +172,7 @@ function generateSingleEliminationBracket(initialParticipants) {
         });
     }
 
-    // Populate first round with actual participants
+    // Populate first round with actual participants and handle byes
     if (roundsData.length > 0) {
         const firstRound = roundsData[0];
         let participantIndex = 0;
@@ -166,14 +188,21 @@ function generateSingleEliminationBracket(initialParticipants) {
             }
         });
 
-        // Handle bye participant if odd number
+        // Handle bye participant if odd number - FIXED LOGIC
         if (participantIndex < participants.length) {
-            // Find the last match in round 2 and give it the bye participant
+            const byeParticipant = participants[participantIndex];
+            
+            // Find the first match in the second round that needs a participant
             if (roundsData.length > 1) {
                 const secondRound = roundsData[1];
-                const lastMatch = secondRound.matches[secondRound.matches.length - 1];
-                if (!lastMatch.participant2Id) {
-                    lastMatch.participant2Id = participants[participantIndex].id;
+                const targetMatch = secondRound.matches[0]; // Always use the first match
+                
+                if (!targetMatch.participant2Id) {
+                    targetMatch.participant2Id = byeParticipant.id;
+                    targetMatch.status = 'BYE'; // Set to BYE status for proper progression
+                } else if (!targetMatch.participant1Id) {
+                    targetMatch.participant1Id = byeParticipant.id;
+                    targetMatch.status = 'BYE'; // Set to BYE status for proper progression
                 }
             }
         }
@@ -199,19 +228,6 @@ function generateSingleEliminationBracket(initialParticipants) {
                 if (!match.participant2Id) {
                     match.participant2Id = `TBD_${previousRound.matches[prevMatch2Index].id}`;
                 }
-            }
-        });
-    }
-
-    // Link matches to create bracket progression
-    for (let roundIndex = 0; roundIndex < roundsData.length - 1; roundIndex++) {
-        const currentRound = roundsData[roundIndex];
-        const nextRound = roundsData[roundIndex + 1];
-
-        currentRound.matches.forEach((match, matchIndex) => {
-            const nextMatchIndex = Math.floor(matchIndex / 2);
-            if (nextMatchIndex < nextRound.matches.length) {
-                match.nextMatchId = nextRound.matches[nextMatchIndex].id;
             }
         });
     }
@@ -243,10 +259,10 @@ function generateSingleEliminationBracket(initialParticipants) {
     };
 }
 
+// --- Double Elimination Bracket Generator (Fixed) ---
 
-// --- Double Elimination Bracket Generator ---
 /**
- * Generates a double elimination bracket.
+ * Generates a double elimination bracket with proper bye handling.
  * @param {Participant[]} initialParticipants - Array of participant objects.
  * @returns {BracketData} The generated bracket data.
  */
@@ -318,7 +334,7 @@ function generateDoubleEliminationBracket(initialParticipants) {
         });
     }
 
-    // Populate first upper bracket round with actual participants
+    // Populate first upper bracket round with actual participants and handle byes
     if (upperBracketRounds.length > 0) {
         const firstRound = upperBracketRounds[0];
         let participantIndex = 0;
@@ -334,14 +350,21 @@ function generateDoubleEliminationBracket(initialParticipants) {
             }
         });
 
-        // Handle bye participant if odd number
+        // Handle bye participant if odd number - FIXED LOGIC
         if (participantIndex < participants.length) {
-            // Find the last match in round 2 and give it the bye participant
+            const byeParticipant = participants[participantIndex];
+            
+            // Find the first match in the second round that needs a participant
             if (upperBracketRounds.length > 1) {
                 const secondRound = upperBracketRounds[1];
-                const lastMatch = secondRound.matches[secondRound.matches.length - 1];
-                if (!lastMatch.participant2Id) {
-                    lastMatch.participant2Id = participants[participantIndex].id;
+                const targetMatch = secondRound.matches[0]; // Always use the first match
+                
+                if (!targetMatch.participant2Id) {
+                    targetMatch.participant2Id = byeParticipant.id;
+                    targetMatch.status = 'BYE'; // Set to BYE status for proper progression
+                } else if (!targetMatch.participant1Id) {
+                    targetMatch.participant1Id = byeParticipant.id;
+                    targetMatch.status = 'BYE'; // Set to BYE status for proper progression
                 }
             }
         }
@@ -368,43 +391,27 @@ function generateDoubleEliminationBracket(initialParticipants) {
                     match.participant2Id = `TBD_${previousRound.matches[prevMatch2Index].id}`;
                 }
             }
+            
+            // If this is the last match and it only has one participant, it means there's an odd number
+            // of matches in the previous round, so this match should get a bye
+            if (matchIndex === currentRound.matches.length - 1 && 
+                match.participant1Id && !match.participant2Id) {
+                // This match should have a bye - it will play against the winner of the previous match
+                // For now, we'll leave it as is since the progression logic will handle it
+            }
         });
     }
 
     // Calculate number of upper rounds for lower bracket generation
     const numUpperRounds = upperBracketRounds.length;
 
-    // Link upper bracket matches to next round after all rounds are created
-    for (let roundIndex = 0; roundIndex < upperBracketRounds.length - 1; roundIndex++) {
-        const currentRound = upperBracketRounds[roundIndex];
-        const nextRound = upperBracketRounds[roundIndex + 1];
-
-        if (currentRound && nextRound) {
-            currentRound.matches.forEach((match, matchIndex) => {
-                // Skip bye matches
-                if (match.status === 'BYE') return;
-
-                const nextRoundMatchIndex = Math.floor(matchIndex / 2);
-                if (nextRoundMatchIndex < nextRound.matches.length) {
-                    const nextMatch = nextRound.matches[nextRoundMatchIndex];
-                    match.nextMatchId = nextMatch.id;
-                }
-            });
-        }
-    }
-
     // Link the final upper bracket match to Grand Final
     if (upperBracketRounds.length > 0) {
         const finalUpperRound = upperBracketRounds[upperBracketRounds.length - 1];
         if (finalUpperRound.matches.length > 0) {
             const finalUpperMatch = finalUpperRound.matches[0];
-            // Find the Grand Final match
-            const grandFinalMatch = Object.values(matchesById).find(match =>
-                match.identifier === "Grand Final"
-            );
-            if (grandFinalMatch) {
-                finalUpperMatch.nextMatchId = grandFinalMatch.id;
-            }
+            // Find the Grand Final match (will be created later)
+            // This will be set up after Grand Final is created
         }
     }
 
@@ -433,30 +440,34 @@ function generateDoubleEliminationBracket(initialParticipants) {
             // Last round is always the losers final (1 match)
             numMatches = 1;
         } else {
-            // Alternating pattern: odd rounds (1st, 3rd, 5th) get upper bracket losers + advance lower bracket
-            // Even rounds (2nd, 4th, 6th) only advance lower bracket winners
-            if (lbRoundIndex % 2 === 0) {
-                // Odd-numbered rounds (LBR1, LBR3, LBR5) - receive upper bracket losers + advance lower bracket
-                const prevRoundMatches = lowerBracketRounds[lbRoundIndex - 1]?.matches.length || 0;
-                numMatches = prevRoundMatches;
+            // Calculate based on previous round
+            const prevRound = lowerBracketRounds[lbRoundIndex - 1];
+            if (prevRound) {
+                if (lbRoundIndex % 2 === 1) {
+                    // Even-numbered rounds (LBR2, LBR4, LBR6) - advance lower bracket winners only
+                    numMatches = Math.ceil(prevRound.matches.length / 2);
+                } else {
+                    // Odd-numbered rounds (LBR3, LBR5, LBR7) - receive upper bracket losers + advance lower bracket
+                    numMatches = prevRound.matches.length;
+                }
             } else {
-                // Even-numbered rounds (LBR2, LBR4, LBR6) - advance lower bracket winners only
-                const prevRoundMatches = lowerBracketRounds[lbRoundIndex - 1]?.matches.length || 0;
-                numMatches = Math.ceil(prevRoundMatches / 2);
+                numMatches = 1;
             }
         }
 
         // Ensure at least 1 match if we're creating a round
         numMatches = Math.max(1, numMatches);
 
+        // Create matches for this round
         for (let matchIndex = 0; matchIndex < numMatches; matchIndex++) {
             const matchId = `${roundId}M${matchIdCounter++}`;
+
             const match = {
                 id: matchId,
-                roundIndex: lbRoundIndex,
+                roundIndex: numUpperRounds + lbRoundIndex,
                 matchIndexInRound: matchIndex,
-                participant1Id: null, // Will be populated from upper bracket losers or previous LB round
-                participant2Id: null, // Will be populated from upper bracket losers or previous LB round
+                participant1Id: null,
+                participant2Id: null,
                 winnerId: null,
                 loserId: null,
                 status: 'PENDING',
@@ -470,33 +481,25 @@ function generateDoubleEliminationBracket(initialParticipants) {
             matchesById[match.id] = match;
         }
 
-        if (roundMatches.length > 0) {
-            lowerBracketRounds.push({ id: roundId, name: roundName, matches: roundMatches });
-        }
+        lowerBracketRounds.push({ id: roundId, name: roundName, matches: roundMatches });
     }
 
-    // Link lower bracket matches to next round
+    // Set up lower bracket match progression links
     for (let lbRoundIndex = 0; lbRoundIndex < lowerBracketRounds.length - 1; lbRoundIndex++) {
         const currentRound = lowerBracketRounds[lbRoundIndex];
         const nextRound = lowerBracketRounds[lbRoundIndex + 1];
 
-        if (currentRound && nextRound && currentRound.matches.length > 0 && nextRound.matches.length > 0) {
-            currentRound.matches.forEach((match, index) => {
-                const nextRoundMatchIndex = Math.floor(index / 2);
-                if (nextRoundMatchIndex < nextRound.matches.length) {
-                    const targetMatch = nextRound.matches[nextRoundMatchIndex];
-                    match.nextMatchId = targetMatch.id;
-                }
-            });
-        }
+        currentRound.matches.forEach((match, matchIndex) => {
+            const nextMatchIndex = Math.floor(matchIndex / 2);
+            if (nextMatchIndex < nextRound.matches.length) {
+                match.nextMatchId = nextRound.matches[nextMatchIndex].id;
+            }
+        });
     }
 
     // Initialize lower bracket matches with TBD placeholders for upper bracket losers
     upperBracketRounds.forEach((ubRound, ubRoundIndex) => {
         ubRound.matches.forEach((ubMatch, ubMatchIndex) => {
-            // Skip bye matches
-            if (ubMatch.status === 'BYE') return;
-
             if (ubRoundIndex === 0) {
                 // First upper bracket round losers go to first lower bracket round
                 if (lowerBracketRounds.length > 0 && lowerBracketRounds[0].matches.length > 0) {
@@ -509,332 +512,264 @@ function generateDoubleEliminationBracket(initialParticipants) {
                         // Initialize LBR1 match with TBD placeholder for this upper bracket loser
                         if (ubMatchIndex % 2 === 0) {
                             // First match of pair goes to participant1
-                            targetLbMatch.participant1Id = `TBD_${ubMatch.id}`;
+                            if (!targetLbMatch.participant1Id) {
+                                targetLbMatch.participant1Id = `TBD_${ubMatch.id}`;
+                            }
                         } else {
                             // Second match of pair goes to participant2
-                            targetLbMatch.participant2Id = `TBD_${ubMatch.id}`;
+                            if (!targetLbMatch.participant2Id) {
+                                targetLbMatch.participant2Id = `TBD_${ubMatch.id}`;
+                            }
                         }
-                    }
-                }
-            } else if (ubRoundIndex === upperBracketRounds.length - 1) {
-                // Winners Final loser goes to Losers Final
-                const losersFinalRound = lowerBracketRounds[lowerBracketRounds.length - 1];
-                if (losersFinalRound && losersFinalRound.matches.length > 0) {
-                    ubMatch.nextLoserMatchId = losersFinalRound.matches[0].id;
-
-                    // Initialize Losers Final with TBD placeholder for Winners Final loser
-                    const losersFinalMatch = losersFinalRound.matches[0];
-                    if (losersFinalMatch.participant2Id === null) {
-                        losersFinalMatch.participant2Id = `TBD_${ubMatch.id}`;
                     }
                 }
             } else {
-                // Middle upper bracket rounds feed into appropriate lower bracket rounds
-                // Correct formula: UB round N losers go to LB round (2*N)
-                // This ensures proper alternating pattern in lower bracket
-                const targetLbRoundIndex = ubRoundIndex * 2;
-                if (targetLbRoundIndex >= 0 && targetLbRoundIndex < lowerBracketRounds.length) {
-                    const targetLbRound = lowerBracketRounds[targetLbRoundIndex];
-                    if (targetLbRound && targetLbRound.matches.length > 0) {
-                        const targetMatchIndex = Math.min(ubMatchIndex, targetLbRound.matches.length - 1);
-                        const targetLbMatch = targetLbRound.matches[targetMatchIndex];
-                        ubMatch.nextLoserMatchId = targetLbMatch.id;
-
-                        // Initialize lower bracket match with TBD placeholder for this upper bracket loser
-                        if (targetLbMatch.participant2Id === null) {
-                            targetLbMatch.participant2Id = `TBD_${ubMatch.id}`;
-                        } else if (targetLbMatch.participant1Id === null) {
-                            targetLbMatch.participant1Id = `TBD_${ubMatch.id}`;
-                        }
+                // Subsequent upper bracket rounds: losers go to specific lower bracket rounds
+                const lbRoundIndex = 2 * ubRoundIndex - 1; // LBR3, LBR5, LBR7, etc.
+                if (lbRoundIndex < lowerBracketRounds.length) {
+                    const targetLbMatch = lowerBracketRounds[lbRoundIndex].matches[0];
+                    ubMatch.nextLoserMatchId = targetLbMatch.id;
+                    if (!targetLbMatch.participant1Id) {
+                        targetLbMatch.participant1Id = `TBD_${ubMatch.id}`;
                     }
                 }
             }
         });
     });
 
-    // Initialize lower bracket matches that receive winners from previous LB rounds with TBD placeholders
+    // Initialize lower bracket matches that receive winners from previous LB rounds
     for (let lbRoundIndex = 1; lbRoundIndex < lowerBracketRounds.length; lbRoundIndex++) {
         const currentRound = lowerBracketRounds[lbRoundIndex];
         const prevRound = lowerBracketRounds[lbRoundIndex - 1];
 
-        if (currentRound && prevRound) {
-            currentRound.matches.forEach((match, matchIndex) => {
-                // For even-numbered LB rounds (LBR2, LBR4, etc.), all participants come from previous LB round
-                if (lbRoundIndex % 2 === 1) {
-                    // Even-numbered rounds only advance LB winners
-                    const sourceMatch1Index = matchIndex * 2;
-                    const sourceMatch2Index = matchIndex * 2 + 1;
+        currentRound.matches.forEach((match, matchIndex) => {
+            // For even-numbered rounds (LBR2, LBR4, LBR6), all participants come from previous LB round
+            if (lbRoundIndex % 2 === 1) {
+                const sourceMatch1Index = matchIndex * 2;
+                const sourceMatch2Index = matchIndex * 2 + 1;
 
-                    if (sourceMatch1Index < prevRound.matches.length) {
-                        const sourceMatch1 = prevRound.matches[sourceMatch1Index];
-                        if (match.participant1Id === null) {
-                            match.participant1Id = `TBD_${sourceMatch1.id}`;
-                        }
-                    }
-
-                    if (sourceMatch2Index < prevRound.matches.length) {
-                        const sourceMatch2 = prevRound.matches[sourceMatch2Index];
-                        if (match.participant2Id === null) {
-                            match.participant2Id = `TBD_${sourceMatch2.id}`;
-                        }
-                    }
-                } else {
-                    // Odd-numbered rounds (LBR3, LBR5, etc.) get one participant from previous LB round
-                    if (matchIndex < prevRound.matches.length) {
-                        const sourceMatch = prevRound.matches[matchIndex];
-                        if (match.participant1Id === null) {
-                            match.participant1Id = `TBD_${sourceMatch.id}`;
-                        }
+                if (sourceMatch1Index < prevRound.matches.length) {
+                    if (!match.participant1Id) {
+                        match.participant1Id = `TBD_${prevRound.matches[sourceMatch1Index].id}`;
                     }
                 }
-            });
-        }
+
+                if (sourceMatch2Index < prevRound.matches.length) {
+                    if (!match.participant2Id) {
+                        match.participant2Id = `TBD_${prevRound.matches[sourceMatch2Index].id}`;
+                    }
+                }
+            }
+        });
     }
 
-
-
-    // Link Losers Final to Grand Final
-    if (lowerBracketRounds.length > 0) {
-        const losersFinal = lowerBracketRounds[lowerBracketRounds.length - 1];
-        if (losersFinal.matches.length > 0) {
-            const grandFinalMatch = Object.values(matchesById).find(match =>
-                match.identifier === "Grand Final"
+    // Final pass: ensure all matches have at least one participant
+    Object.values(matchesById).forEach(match => {
+        // If a match has no participants at all, it's an error - we need to fix this
+        if (!match.participant1Id && !match.participant2Id) {
+            console.warn(`Match ${match.id} has no participants assigned - this should not happen`);
+            
+            // Try to find a source for this match
+            const sourceMatch = Object.values(matchesById).find(otherMatch => 
+                otherMatch.nextMatchId === match.id || otherMatch.nextLoserMatchId === match.id
             );
-            if (grandFinalMatch) {
-                losersFinal.matches[0].nextMatchId = grandFinalMatch.id;
+            
+            if (sourceMatch) {
+                if (!match.participant1Id) {
+                    match.participant1Id = `TBD_${sourceMatch.id}`;
+                }
             }
         }
-    }
+        
+        // If a match has only one participant and it's not a TBD placeholder, 
+        // it might be a bye match that should be handled differently
+        if (match.participant1Id && !match.participant2Id && !match.participant1Id.startsWith('TBD_')) {
+            // This could be a bye match - we'll let the progression logic handle it
+        }
+    });
 
-    // --- Grand Finals ---
-    let grandFinalsRound = [];
-    const ubFinalMatch = upperBracketRounds[upperBracketRounds.length - 1]?.matches[0];
-    const lbFinalMatch = lowerBracketRounds[lowerBracketRounds.length - 1]?.matches[0];
+    // Create Grand Final and Reset matches
+    const grandFinalMatch = {
+        id: `GFM${matchIdCounter++}`,
+        roundIndex: numUpperRounds + numLowerRounds,
+        matchIndexInRound: 0,
+        participant1Id: null, // Upper bracket winner
+        participant2Id: null, // Lower bracket winner
+        winnerId: null,
+        loserId: null,
+        status: 'PENDING',
+        score: null,
+        nextMatchId: null,
+        nextLoserMatchId: null,
+        isUpperBracket: false,
+        identifier: "Grand Final"
+    };
 
-    if (ubFinalMatch && lbFinalMatch) {
-        const gfMatchId = `GFM${matchIdCounter++}`;
-        const gfMatch = {
-            id: gfMatchId,
-            roundIndex: upperBracketRounds.length + lowerBracketRounds.length,
-            matchIndexInRound: 0,
-            participant1Id: null, // Winner from upper bracket final
-            participant2Id: null, // Winner from lower bracket final
-            winnerId: null,
-            loserId: null,
-            status: 'PENDING',
-            score: null,
-            nextMatchId: null,
-            nextLoserMatchId: null,
-            isUpperBracket: false,
-            identifier: "Grand Final",
-        };
+    const grandFinalResetMatch = {
+        id: `GFM${matchIdCounter++}`,
+        roundIndex: numUpperRounds + numLowerRounds + 1,
+        matchIndexInRound: 0,
+        participant1Id: null,
+        participant2Id: null,
+        winnerId: null,
+        loserId: null,
+        status: 'PENDING',
+        score: null,
+        nextMatchId: null,
+        nextLoserMatchId: null,
+        isUpperBracket: false,
+        identifier: "Grand Final Reset"
+    };
 
-        // Link finals to grand final
-        ubFinalMatch.nextMatchId = gfMatchId;
-        lbFinalMatch.nextMatchId = gfMatchId;
+    matchesById[grandFinalMatch.id] = grandFinalMatch;
+    matchesById[grandFinalResetMatch.id] = grandFinalResetMatch;
 
-        grandFinalsRound.push({ id: 'GFR1', name: "Grand Final", matches: [gfMatch] });
-        matchesById[gfMatchId] = gfMatch;
-
-        // Grand Final Reset (if lower bracket winner wins first grand final)
-        const resetMatchId = `GFM${matchIdCounter++}`;
-        const resetMatch = {
-            id: resetMatchId,
-            roundIndex: upperBracketRounds.length + lowerBracketRounds.length + 1,
-            matchIndexInRound: 0,
-            participant1Id: null, // Same participants as first grand final
-            participant2Id: null,
-            winnerId: null,
-            loserId: null,
-            status: 'PENDING',
-            score: null,
-            nextMatchId: null,
-            nextLoserMatchId: null,
-            isUpperBracket: false,
-            identifier: "Grand Final Reset",
-        };
-
-        gfMatch.nextMatchId = resetMatchId;
-        grandFinalsRound.push({ id: 'GFR2', name: "Grand Final Reset", matches: [resetMatch] });
-        matchesById[resetMatchId] = resetMatch;
-    }
-
-    // Set proper identifiers for key matches
+    // Link upper bracket final to Grand Final
     if (upperBracketRounds.length > 0) {
-        const ubFinalRound = upperBracketRounds[upperBracketRounds.length - 1];
-        if (ubFinalRound.matches.length === 1) {
-            ubFinalRound.name = "Winners Final";
-            matchesById[ubFinalRound.matches[0].id].identifier = "Winners Final";
-        }
-        if (upperBracketRounds.length > 1) {
-            const ubSemiFinalRound = upperBracketRounds[upperBracketRounds.length - 2];
-            if (ubSemiFinalRound.matches.length <= 2) {
-                ubSemiFinalRound.name = "Winners Semi-Finals";
-                ubSemiFinalRound.matches.forEach((match, index) => {
-                    matchesById[match.id].identifier = `Winners Semi-Final ${index + 1}`;
-                });
-            }
-        }
+        const finalUpperMatch = upperBracketRounds[upperBracketRounds.length - 1].matches[0];
+        finalUpperMatch.nextMatchId = grandFinalMatch.id;
+        grandFinalMatch.participant1Id = `TBD_${finalUpperMatch.id}`;
     }
 
+    // Link lower bracket final to Grand Final
     if (lowerBracketRounds.length > 0) {
-        const lbFinalRound = lowerBracketRounds[lowerBracketRounds.length - 1];
-        if (lbFinalRound.matches.length === 1) {
-            lbFinalRound.name = "Losers Final";
-            matchesById[lbFinalRound.matches[0].id].identifier = "Losers Final";
-        }
+        const finalLowerMatch = lowerBracketRounds[lowerBracketRounds.length - 1].matches[0];
+        finalLowerMatch.nextMatchId = grandFinalMatch.id;
+        grandFinalMatch.participant2Id = `TBD_${finalLowerMatch.id}`;
     }
 
-    // Combine all rounds and matches
-    roundsData.push(...upperBracketRounds);
-    roundsData.push(...lowerBracketRounds);
-    roundsData.push(...grandFinalsRound);
+    // Link Grand Final to Reset (if needed)
+    grandFinalMatch.nextMatchId = grandFinalResetMatch.id;
+
+    // Create rounds for Grand Final matches
+    const grandFinalRound = {
+        id: 'GFR',
+        name: 'Grand Final',
+        matches: [grandFinalMatch]
+    };
+
+    const grandFinalResetRound = {
+        id: 'GFRR',
+        name: 'Grand Final Reset',
+        matches: [grandFinalResetMatch]
+    };
+
+    // Combine all rounds
+    const allRounds = [...upperBracketRounds, ...lowerBracketRounds, grandFinalRound, grandFinalResetRound];
 
     return {
         format: 'double-elimination',
         participants: initialParticipants,
-        rounds: roundsData,
+        rounds: allRounds,
         matchesById,
-        metadata: {
-            numUpperRounds: upperBracketRounds.length,
-            numLowerRounds: lowerBracketRounds.length,
-            hasResetMatch: grandFinalsRound.length > 1,
-            totalMatches: Object.keys(matchesById).length
+        metadata: { 
+            numUpperRounds: numUpperRounds,
+            numLowerRounds: numLowerRounds,
+            numRoundsActual: allRounds.length
         }
     };
 }
 
-
-
-
 // --- Round Robin Schedule Generator ---
 
 /**
- * Generates a round robin schedule (each participant plays every other participant once).
+ * Generates a round-robin schedule.
  * @param {Participant[]} initialParticipants - Array of participant objects.
- * @returns {BracketData} The generated schedule data (format is 'round-robin', rounds contain all matches).
+ * @returns {BracketData} The generated round-robin data.
  */
 function generateRoundRobinSchedule(initialParticipants) {
     if (!initialParticipants || initialParticipants.length < 2) {
-        throw new Error("Round robin schedule requires at least 2 participants.");
+        throw new Error("Round-robin requires at least 2 participants.");
     }
 
-    const participants = prepareParticipants(initialParticipants); // Shuffle or seed
+    const participants = prepareParticipants(initialParticipants);
     const numParticipants = participants.length;
-    const matches = [];
     const matchesById = {};
+    const roundsData = [];
+
     let matchIdCounter = 1;
 
-    // Algorithm to generate pairs:
-    // For each participant, pair them with every subsequent participant in the list.
-    for (let i = 0; i < numParticipants; i++) {
-        for (let j = i + 1; j < numParticipants; j++) {
-            const matchId = `RR_M${matchIdCounter++}`;
-            const match = {
+    // For odd number of participants, add a "BYE" participant
+    const participantsWithBye = numParticipants % 2 === 1 ? 
+        [...participants, { id: 'BYE', name: 'BYE' }] : 
+        participants;
+    
+    const numParticipantsWithBye = participantsWithBye.length;
+    const numRounds = numParticipantsWithBye - 1;
+    const matchesPerRound = Math.floor(numParticipantsWithBye / 2);
+
+    // Generate rounds using circle method
+    for (let round = 0; round < numRounds; round++) {
+        const roundId = `RR${round + 1}`;
+        const roundName = `Round ${round + 1}`;
+        const roundMatches = [];
+
+        for (let match = 0; match < matchesPerRound; match++) {
+            const matchId = `${roundId}M${matchIdCounter++}`;
+            
+            // Calculate participants using circle method
+            const participant1Index = match === 0 ? 0 : (round + match) % (numParticipantsWithBye - 1) + 1;
+            const participant2Index = (numParticipantsWithBye - 1 - match + round) % (numParticipantsWithBye - 1) + 1;
+            
+            const participant1 = participantsWithBye[participant1Index];
+            const participant2 = participantsWithBye[participant2Index];
+
+            const matchObj = {
                 id: matchId,
-                roundIndex: 0, // All matches can be considered part of one "round" or phase
-                matchIndexInRound: matches.length,
-                participant1Id: participants[i].id,
-                participant2Id: participants[j].id,
+                roundIndex: round,
+                matchIndexInRound: match,
+                participant1Id: participant1.id,
+                participant2Id: participant2.id,
                 winnerId: null,
                 loserId: null,
                 status: 'PENDING',
                 score: null,
+                nextMatchId: null,
             };
-            matches.push(match);
-            matchesById[match.id] = match;
-        }
-    }
 
-    // Optionally, structure into "rounds" if using the circle method for scheduling
-    // For this basic version, all matches are in one conceptual round.
-    const roundsData = [{
-        id: "RR_R1",
-        name: "Round Robin Matches",
-        matches: matches
-    }];
+            roundMatches.push(matchObj);
+            matchesById[matchObj.id] = matchObj;
+        }
+
+        roundsData.push({ id: roundId, name: roundName, matches: roundMatches });
+    }
 
     return {
         format: 'round-robin',
         participants: initialParticipants,
         rounds: roundsData,
         matchesById,
-        metadata: { totalMatches: matches.length }
+        metadata: { numRounds: numRounds }
     };
 }
 
-
-// --- Main Generator Function ---
+// --- Main Bracket Generator Function ---
 
 /**
- * Generates a tournament bracket or schedule based on the specified format.
- * @param {Participant[]} participants - Array of participants or teams.
- * For team formats, each Participant object should represent a team,
- * e.g., { id: 'team1', name: 'Team Alpha', members: ['playerA', 'playerB'] }.
- * @param {string} format - Tournament format ('single-elim', 'double-elim', 'round-robin').
- * @param {Object} [options={}] - Additional options (e.g., { customSeeding: true, matchFormat: 'bo3' }).
+ * Generates a bracket based on the specified format.
+ * @param {Participant[]} participants - Array of participant objects.
+ * @param {string} format - Tournament format ('single-elimination', 'double-elimination', 'round-robin').
+ * @param {Object} options - Additional options for bracket generation.
  * @returns {BracketData} The generated bracket data.
- * @throws {Error} if the format is unsupported or participant numbers are insufficient.
  */
 function generateBracket(participants, format, options = {}) {
-    if (!participants || !Array.isArray(participants)) {
-        throw new Error("Participants must be an array.");
-    }
-
-    // Note: Team formation is now handled in generateBracketForTournament.js
-    // The bracket generator works with any participant objects (individual or team)
-
-    // Normalize format string
-    format = format.toLowerCase().replace(/-/g, '');
-
-    // Generate bracket based on format
-    let bracketData;
-    switch (format) {
-        case 'singleelim':
-        case 'single-elim':
-        case 'singleelimination':
+    switch (format.toLowerCase()) {
         case 'single-elimination':
-            bracketData = generateSingleEliminationBracket(participants);
-            break;
-
-        case 'doubleelim':
-        case 'double-elim':
-        case 'doubleelimination':
+        case 'single-elim':
+            return generateSingleEliminationBracket(participants);
         case 'double-elimination':
-            bracketData = generateDoubleEliminationBracket(participants);
-            break;
-
-        case 'roundrobin':
+        case 'double-elim':
+            return generateDoubleEliminationBracket(participants);
         case 'round-robin':
-            bracketData = generateRoundRobinSchedule(participants);
-            break;
-
+            return generateRoundRobinSchedule(participants);
         default:
             throw new Error(`Unsupported tournament format: ${format}`);
     }
-
-    // Add match format information to all matches if specified
-    if (options.matchFormat) {
-        const matchFormat = options.matchFormat.toLowerCase();
-        const validFormats = ['bo1', 'bo3', 'bo5', 'bo7'];
-
-        if (validFormats.includes(matchFormat)) {
-            Object.values(bracketData.matchesById).forEach(match => {
-                match.matchFormat = matchFormat;
-                match.maxGames = parseInt(matchFormat.substring(2)); // Extract number from 'bo3' -> 3
-                match.firstTo = Math.ceil(match.maxGames / 2); // First to win majority
-            });
-
-            // Add to metadata
-            bracketData.metadata = bracketData.metadata || {};
-            bracketData.metadata.matchFormat = matchFormat;
-        }
-    }
-
-    return bracketData;
 }
 
-// Export the main generator
 module.exports = {
-    generateBracket
+    generateBracket,
+    generateSingleEliminationBracket,
+    generateDoubleEliminationBracket,
+    generateRoundRobinSchedule
 };

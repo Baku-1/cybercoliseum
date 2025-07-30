@@ -581,61 +581,82 @@ exports.updateMatchResult = functions.https.onCall(async (data, context) => {
                 throw new functions.https.HttpsError('failed-precondition', participantValidation.error);
             }
 
-            // Verify the user is a participant in this match
-            let isMatchParticipant = false;
-
-            // Check direct wallet address match (individual tournaments)
-            if (match.participant1Id?.toLowerCase() === walletAddress ||
-                match.participant2Id?.toLowerCase() === walletAddress) {
-                isMatchParticipant = true;
-            }
-
-            // If not a direct match, check team membership (team tournaments)
-            if (!isMatchParticipant && tournament.bracketData && tournament.bracketData.participants) {
-                const participant1 = tournament.bracketData.participants.find(p => p.id === match.participant1Id);
-                const participant2 = tournament.bracketData.participants.find(p => p.id === match.participant2Id);
-
-                // Check if user is a member of participant1's team
-                if (participant1 && participant1.members && Array.isArray(participant1.members)) {
-                    isMatchParticipant = participant1.members.some(member =>
-                        member.toLowerCase() === walletAddress
-                    );
+            // Special handling for BYE matches - automatically advance the bye participant
+            if (match.status === 'BYE') {
+                // For BYE matches, the participant with a real ID (not TBD) automatically wins
+                const byeParticipant = match.participant1Id && !match.participant1Id.startsWith('TBD_') ? 
+                    match.participant1Id : match.participant2Id;
+                
+                if (!byeParticipant || byeParticipant.startsWith('TBD_')) {
+                    throw new functions.https.HttpsError('failed-precondition', 'BYE match must have one real participant');
                 }
 
-                // Check if user is a member of participant2's team
-                if (!isMatchParticipant && participant2 && participant2.members && Array.isArray(participant2.members)) {
-                    isMatchParticipant = participant2.members.some(member =>
-                        member.toLowerCase() === walletAddress
-                    );
+                // Update match result for BYE
+                match.status = 'completed';
+                match.winnerId = byeParticipant;
+                match.loserId = null; // No loser in a BYE
+                match.score = { participant1: 1, participant2: 0 }; // Default score for BYE
+                match.completedAt = admin.firestore.Timestamp.now();
+                match.submittedBy = 'system'; // System automatically processes BYE
+                match.submittedAt = admin.firestore.Timestamp.now();
+            } else {
+                // Normal match validation and processing
+                // Verify the user is a participant in this match
+                let isMatchParticipant = false;
+
+                // Check direct wallet address match (individual tournaments)
+                if (match.participant1Id?.toLowerCase() === walletAddress ||
+                    match.participant2Id?.toLowerCase() === walletAddress) {
+                    isMatchParticipant = true;
                 }
+
+                // If not a direct match, check team membership (team tournaments)
+                if (!isMatchParticipant && tournament.bracketData && tournament.bracketData.participants) {
+                    const participant1 = tournament.bracketData.participants.find(p => p.id === match.participant1Id);
+                    const participant2 = tournament.bracketData.participants.find(p => p.id === match.participant2Id);
+
+                    // Check if user is a member of participant1's team
+                    if (participant1 && participant1.members && Array.isArray(participant1.members)) {
+                        isMatchParticipant = participant1.members.some(member =>
+                            member.toLowerCase() === walletAddress
+                        );
+                    }
+
+                    // Check if user is a member of participant2's team
+                    if (!isMatchParticipant && participant2 && participant2.members && Array.isArray(participant2.members)) {
+                        isMatchParticipant = participant2.members.some(member =>
+                            member.toLowerCase() === walletAddress
+                        );
+                    }
+                }
+
+                if (!isMatchParticipant) {
+                    throw new functions.https.HttpsError('permission-denied', 'User is not a participant in this match');
+                }
+
+                // Validate scores against match format requirements
+                const matchFormat = match.matchFormat || tournament.bracketData?.metadata?.matchFormat || tournament.matchFormat || 'bo1';
+                const formatValidation = validateMatchFormatScore(
+                    result.score,
+                    result.winnerId,
+                    matchFormat,
+                    match.participant1Id,
+                    match.participant2Id
+                );
+
+                if (!formatValidation.isValid) {
+                    throw new functions.https.HttpsError('invalid-argument', formatValidation.error);
+                }
+
+                // Update match result
+                match.status = 'completed';
+                match.winnerId = result.winnerId;
+                match.loserId = result.winnerId === match.participant1Id ? match.participant2Id : match.participant1Id;
+                match.score = result.score;
+                match.completedAt = admin.firestore.Timestamp.now();
+                match.submittedBy = walletAddress; // Use wallet address instead of Firebase UID
+                match.submittedAt = admin.firestore.Timestamp.now();
             }
-
-            if (!isMatchParticipant) {
-                throw new functions.https.HttpsError('permission-denied', 'User is not a participant in this match');
-            }
-
-            // Validate scores against match format requirements
-            const matchFormat = match.matchFormat || tournament.bracketData?.metadata?.matchFormat || tournament.matchFormat || 'bo1';
-            const formatValidation = validateMatchFormatScore(
-                result.score,
-                result.winnerId,
-                matchFormat,
-                match.participant1Id,
-                match.participant2Id
-            );
-
-            if (!formatValidation.isValid) {
-                throw new functions.https.HttpsError('invalid-argument', formatValidation.error);
-            }
-
-            // Update match result
-            match.status = 'completed';
-            match.winnerId = result.winnerId;
-            match.loserId = result.winnerId === match.participant1Id ? match.participant2Id : match.participant1Id;
-            match.score = result.score;
-            match.completedAt = admin.firestore.Timestamp.now();
-            match.submittedBy = walletAddress; // Use wallet address instead of Firebase UID
-            match.submittedAt = admin.firestore.Timestamp.now();
 
             // Sync the match data in the rounds array
             tournament.bracketData.rounds.forEach(round => {
@@ -706,7 +727,7 @@ function validateMatchParticipants(match, participants = []) {
     }
 
     // Check if match status allows result submission
-    const validStatuses = ['PENDING', 'ready', 'pending'];
+    const validStatuses = ['PENDING', 'ready', 'pending', 'BYE'];
     if (!validStatuses.includes(match.status)) {
         return { isValid: false, error: `Cannot submit results for match with status: ${match.status}` };
     }
