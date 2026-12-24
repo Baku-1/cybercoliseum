@@ -10,6 +10,7 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "brackets-manager": "github:Drarig29/brackets-manager.js",
     "ethers": "^5.7.2",
     "firebase-admin": "^13.4.0",
     "firebase-functions": "^6.3.2"

@@ -10,6 +10,7 @@ const { generateBracket } = require('./bracketGenerator');
 const { scheduledTournamentStatusUpdate } = require('./scheduledStatusUpdate');
 const { verifyPayment } = require('./verifyPayment');
 const { generateBracketForTournament } = require('./generateBracketForTournament');
+const { updateMatchResultWithBracketsManager } = require('./updateMatchResultWithBracketsManager');
 
 // Helper function to create notifications
 const createNotificationForUsers = async (userIds, type, title, message, data) => {
@@ -515,188 +516,9 @@ exports.regenerateBracketForLiveTournament = functions.https.onCall(async (data,
     }
 });
 
-// Cloud Function to update match results
+// Cloud Function to update match results using brackets-manager
 exports.updateMatchResult = functions.https.onCall(async (data, context) => {
-    // Check if user is authenticated
-    if (!context.auth) {
-        throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated to update match results');
-    }
-
-    const { tournamentId, matchId, result, userWalletAddress } = data;
-    if (!tournamentId || !matchId || !result || !userWalletAddress) {
-        throw new functions.https.HttpsError('invalid-argument', 'Missing required fields including userWalletAddress');
-    }
-
-    const db = admin.firestore();
-    const tournamentRef = db.collection('tournaments').doc(tournamentId);
-    const walletAddress = userWalletAddress.toLowerCase();
-
-    try {
-        // Use a transaction to ensure atomicity
-        await db.runTransaction(async (transaction) => {
-            const tournamentDoc = await transaction.get(tournamentRef);
-            if (!tournamentDoc.exists) {
-                throw new functions.https.HttpsError('not-found', 'Tournament not found');
-            }
-
-            const tournament = tournamentDoc.data();
-
-            // Verify user is a participant using wallet address
-            let isParticipant = false;
-
-            // Check individual tournament participants
-            if (tournament.participants && tournament.participants.length > 0) {
-                isParticipant = tournament.participants.some(p =>
-                    (typeof p === 'string' && p.toLowerCase() === walletAddress) ||
-                    (typeof p === 'object' && p.id && p.id.toLowerCase() === walletAddress)
-                );
-            }
-
-            // Check team tournament participants (if not found in individual participants)
-            if (!isParticipant && tournament.teamParticipants && tournament.teamParticipants.length > 0) {
-                isParticipant = tournament.teamParticipants.some(team =>
-                    team.members && Array.isArray(team.members) &&
-                    team.members.some(member => member.toLowerCase() === walletAddress)
-                );
-            }
-
-            if (!isParticipant) {
-                throw new functions.https.HttpsError('permission-denied', 'User wallet address is not a participant in this tournament');
-            }
-
-            // Verify tournament is in progress
-            if (tournament.status !== 'live') {
-                throw new functions.https.HttpsError('failed-precondition', 'Tournament is not in progress');
-            }
-
-            // Find and update the match
-            const match = tournament.bracketData.matchesById[matchId];
-            if (!match) {
-                throw new functions.https.HttpsError('not-found', 'Match not found');
-            }
-
-            // Validate that both participants are properly set before allowing result submission
-            const participantValidation = validateMatchParticipants(match, tournament.bracketData.participants || []);
-            if (!participantValidation.isValid) {
-                throw new functions.https.HttpsError('failed-precondition', participantValidation.error);
-            }
-
-            // Special handling for BYE matches - automatically advance the bye participant
-            if (match.status === 'BYE') {
-                // For BYE matches, the participant with a real ID (not TBD) automatically wins
-                const byeParticipant = match.participant1Id && !match.participant1Id.startsWith('TBD_') ? 
-                    match.participant1Id : match.participant2Id;
-                
-                if (!byeParticipant || byeParticipant.startsWith('TBD_')) {
-                    throw new functions.https.HttpsError('failed-precondition', 'BYE match must have one real participant');
-                }
-
-                // Update match result for BYE
-                match.status = 'completed';
-                match.winnerId = byeParticipant;
-                match.loserId = null; // No loser in a BYE
-                match.score = { participant1: 1, participant2: 0 }; // Default score for BYE
-                match.completedAt = admin.firestore.Timestamp.now();
-                match.submittedBy = 'system'; // System automatically processes BYE
-                match.submittedAt = admin.firestore.Timestamp.now();
-            } else {
-                // Normal match validation and processing
-                // Verify the user is a participant in this match
-                let isMatchParticipant = false;
-
-                // Check direct wallet address match (individual tournaments)
-                if (match.participant1Id?.toLowerCase() === walletAddress ||
-                    match.participant2Id?.toLowerCase() === walletAddress) {
-                    isMatchParticipant = true;
-                }
-
-                // If not a direct match, check team membership (team tournaments)
-                if (!isMatchParticipant && tournament.bracketData && tournament.bracketData.participants) {
-                    const participant1 = tournament.bracketData.participants.find(p => p.id === match.participant1Id);
-                    const participant2 = tournament.bracketData.participants.find(p => p.id === match.participant2Id);
-
-                    // Check if user is a member of participant1's team
-                    if (participant1 && participant1.members && Array.isArray(participant1.members)) {
-                        isMatchParticipant = participant1.members.some(member =>
-                            member.toLowerCase() === walletAddress
-                        );
-                    }
-
-                    // Check if user is a member of participant2's team
-                    if (!isMatchParticipant && participant2 && participant2.members && Array.isArray(participant2.members)) {
-                        isMatchParticipant = participant2.members.some(member =>
-                            member.toLowerCase() === walletAddress
-                        );
-                    }
-                }
-
-                if (!isMatchParticipant) {
-                    throw new functions.https.HttpsError('permission-denied', 'User is not a participant in this match');
-                }
-
-                // Validate scores against match format requirements
-                const matchFormat = match.matchFormat || tournament.bracketData?.metadata?.matchFormat || tournament.matchFormat || 'bo1';
-                const formatValidation = validateMatchFormatScore(
-                    result.score,
-                    result.winnerId,
-                    matchFormat,
-                    match.participant1Id,
-                    match.participant2Id
-                );
-
-                if (!formatValidation.isValid) {
-                    throw new functions.https.HttpsError('invalid-argument', formatValidation.error);
-                }
-
-                // Update match result
-                match.status = 'completed';
-                match.winnerId = result.winnerId;
-                match.loserId = result.winnerId === match.participant1Id ? match.participant2Id : match.participant1Id;
-                match.score = result.score;
-                match.completedAt = admin.firestore.Timestamp.now();
-                match.submittedBy = walletAddress; // Use wallet address instead of Firebase UID
-                match.submittedAt = admin.firestore.Timestamp.now();
-            }
-
-            // Sync the match data in the rounds array
-            tournament.bracketData.rounds.forEach(round => {
-                round.matches.forEach(roundMatch => {
-                    if (roundMatch.id === match.id) {
-                        roundMatch.status = match.status;
-                        roundMatch.winnerId = match.winnerId;
-                        roundMatch.loserId = match.loserId;
-                        roundMatch.score = match.score;
-                        roundMatch.completedAt = match.completedAt;
-                        roundMatch.submittedBy = match.submittedBy;
-                        roundMatch.submittedAt = match.submittedAt;
-                    }
-                });
-            });
-
-            // Handle bracket progression based on tournament format
-            switch (tournament.bracketData.format) {
-                case 'single-elimination':
-                    await handleSingleEliminationProgression(transaction, tournament, match, tournamentRef);
-                    break;
-                case 'double-elimination':
-                    await handleDoubleEliminationProgression(transaction, tournament, match, tournamentRef);
-                    break;
-                case 'round-robin':
-                    await handleRoundRobinProgression(transaction, tournament, match, tournamentRef);
-                    break;
-            }
-
-            // Update the tournament document
-            transaction.update(tournamentRef, {
-                bracketData: tournament.bracketData
-            });
-        });
-
-        return { success: true };
-    } catch (error) {
-        console.error('Error updating match result:', error);
-        throw new functions.https.HttpsError('internal', error.message);
-    }
+    return await updateMatchResultWithBracketsManager(data, context);
 });
 
 /**
@@ -706,39 +528,117 @@ exports.updateMatchResult = functions.https.onCall(async (data, context) => {
  * @returns {Object} Validation result with isValid boolean and error message if invalid
  */
 function validateMatchParticipants(match, participants = []) {
-    // Check if match exists
-    if (!match) {
-        return { isValid: false, error: 'Match not found' };
-    }
-
-    // Check if both participant IDs are set
-    if (!match.participant1Id || !match.participant2Id) {
-        return { isValid: false, error: 'Both participants must be assigned before submitting results' };
-    }
-
-    // Check if match already has a result (check this before status to give more specific error)
-    if (match.winnerId || match.status === 'completed') {
-        return { isValid: false, error: 'Match result has already been submitted' };
-    }
-
-    // Check if either participant is a TBD placeholder
-    if (match.participant1Id.startsWith('TBD_') || match.participant2Id.startsWith('TBD_')) {
-        return { isValid: false, error: 'Cannot submit results while participants are still being determined (TBD)' };
-    }
-
-    // Check if match status allows result submission
-    const validStatuses = ['PENDING', 'ready', 'pending', 'BYE'];
-    if (!validStatuses.includes(match.status)) {
-        return { isValid: false, error: `Cannot submit results for match with status: ${match.status}` };
-    }
-
-    // If participants array is provided, validate that both participants exist
-    if (participants.length > 0) {
+    // Wallet address validation pattern
+    const walletAddressPattern = /^0x[a-fA-F0-9]{40}$/;
+    
+    // Special handling for Redemption Matches
+    if (match.type === 'Redemption') {
+        // For redemption matches, we need to validate that both participants are real wallet addresses
+        if (!match.participant1Id || !match.participant2Id) {
+            return {
+                isValid: false,
+                error: 'Redemption Match must have two real participants'
+            };
+        }
+        
+        // Validate that participants are wallet addresses
+        if (!walletAddressPattern.test(match.participant1Id) || !walletAddressPattern.test(match.participant2Id)) {
+            return {
+                isValid: false,
+                error: 'Redemption Match participants must be valid wallet addresses'
+            };
+        }
+        
+        // Check if participants exist in the tournament
         const participant1Exists = participants.some(p => p.id === match.participant1Id);
         const participant2Exists = participants.some(p => p.id === match.participant2Id);
-
+        
         if (!participant1Exists || !participant2Exists) {
-            return { isValid: false, error: 'One or both participants are not valid tournament participants' };
+            return {
+                isValid: false,
+                error: 'Redemption Match participants must exist in the tournament'
+            };
+        }
+        
+        return { isValid: true };
+    }
+    
+    // Special handling for Round-Robin matches
+    if (match.type === 'Round-Robin') {
+        if (!match.participant1Id || !match.participant2Id || !match.participant3Id) {
+            return {
+                isValid: false,
+                error: 'Round-Robin match must have three participants'
+            };
+        }
+        
+        // Validate that all participants are wallet addresses
+        if (!walletAddressPattern.test(match.participant1Id) || 
+            !walletAddressPattern.test(match.participant2Id) || 
+            !walletAddressPattern.test(match.participant3Id)) {
+            return {
+                isValid: false,
+                error: 'Round-Robin participants must be valid wallet addresses'
+            };
+        }
+        
+        // Check if all participants exist
+        const participant1Exists = participants.some(p => p.id === match.participant1Id);
+        const participant2Exists = participants.some(p => p.id === match.participant2Id);
+        const participant3Exists = participants.some(p => p.id === match.participant3Id);
+        
+        if (!participant1Exists || !participant2Exists || !participant3Exists) {
+            return {
+                isValid: false,
+                error: 'Round-Robin participants must exist in the tournament'
+            };
+        }
+        
+        return { isValid: true };
+    }
+
+    // Standard validation for regular matches
+    if (!match.participant1Id && !match.participant2Id) {
+        return {
+            isValid: false,
+            error: 'Match must have at least one participant'
+        };
+    }
+
+    // Check if participants exist in the tournament (only for real participants, not TBD)
+    if (match.participant1Id && !match.participant1Id.startsWith('TBD_')) {
+        // Validate wallet address format for real participants
+        if (!walletAddressPattern.test(match.participant1Id)) {
+            return {
+                isValid: false,
+                error: `Participant ${match.participant1Id} is not a valid wallet address`
+            };
+        }
+        
+        const participant1Exists = participants.some(p => p.id === match.participant1Id);
+        if (!participant1Exists) {
+            return {
+                isValid: false,
+                error: `Participant ${match.participant1Id} not found in tournament`
+            };
+        }
+    }
+
+    if (match.participant2Id && !match.participant2Id.startsWith('TBD_')) {
+        // Validate wallet address format for real participants
+        if (!walletAddressPattern.test(match.participant2Id)) {
+            return {
+                isValid: false,
+                error: `Participant ${match.participant2Id} is not a valid wallet address`
+            };
+        }
+        
+        const participant2Exists = participants.some(p => p.id === match.participant2Id);
+        if (!participant2Exists) {
+            return {
+                isValid: false,
+                error: `Participant ${match.participant2Id} not found in tournament`
+            };
         }
     }
 
@@ -897,6 +797,50 @@ async function handleSingleEliminationProgression(transaction, tournament, compl
 async function handleDoubleEliminationProgression(transaction, tournament, completedMatch, tournamentRef) {
     const { matchesById, rounds } = tournament.bracketData;
 
+    // Special handling for Redemption Match completion
+    if (completedMatch.type === 'Redemption') {
+        console.log(`Processing Redemption Match completion: ${completedMatch.id}`);
+        
+        // The winner of a redemption match advances to the next match
+        if (completedMatch.nextMatchId) {
+            const nextMatch = matchesById[completedMatch.nextMatchId];
+            if (nextMatch) {
+                // Place the winner in the next match
+                if (nextMatch.participant1Id === null || nextMatch.participant1Id.startsWith('TBD_')) {
+                    nextMatch.participant1Id = completedMatch.winnerId;
+                } else if (nextMatch.participant2Id === null || nextMatch.participant2Id.startsWith('TBD_')) {
+                    nextMatch.participant2Id = completedMatch.winnerId;
+                }
+                
+                // Update status if both participants are now set
+                if (nextMatch.participant1Id && nextMatch.participant2Id &&
+                    !nextMatch.participant1Id.startsWith('TBD_') &&
+                    !nextMatch.participant2Id.startsWith('TBD_')) {
+                    nextMatch.status = 'PENDING';
+                }
+            }
+        }
+        
+        // The loser and eliminated participants are permanently eliminated
+        console.log(`Redemption Match loser ${completedMatch.loserId} and eliminated participants ${completedMatch.eliminatedParticipants?.join(', ')} are eliminated`);
+        
+        // Sync changes back to rounds array structure
+        rounds.forEach(round => {
+            round.matches.forEach(roundMatch => {
+                const updatedMatch = matchesById[roundMatch.id];
+                if (updatedMatch) {
+                    roundMatch.participant1Id = updatedMatch.participant1Id;
+                    roundMatch.participant2Id = updatedMatch.participant2Id;
+                    roundMatch.status = updatedMatch.status;
+                    roundMatch.winnerId = updatedMatch.winnerId;
+                    roundMatch.loserId = updatedMatch.loserId;
+                }
+            });
+        });
+        
+        return; // Exit early for redemption matches
+    }
+
     // Handle winner's bracket progression
     if (completedMatch.isUpperBracket) {
         // Find next upper bracket match using nextMatchId
@@ -1008,6 +952,9 @@ async function handleDoubleEliminationProgression(transaction, tournament, compl
         }
     }
 
+    // Check for Redemption Match triggers after any match completion
+    await checkForRedemptionMatchTrigger(transaction, tournament, completedMatch, tournamentRef);
+
     // Sync changes back to rounds array structure
     rounds.forEach(round => {
         round.matches.forEach(roundMatch => {
@@ -1028,6 +975,92 @@ async function handleDoubleEliminationProgression(transaction, tournament, compl
             match.status = 'ready';
         }
     });
+}
+
+/**
+ * Check if a Redemption Match needs to be created after a round completion
+ */
+async function checkForRedemptionMatchTrigger(transaction, tournament, completedMatch, tournamentRef) {
+    const { matchesById, rounds } = tournament.bracketData;
+    
+    // Import the redemption match functions
+    const { detectRedemptionMatchNeeded, createRedemptionMatch } = require('./bracketGenerator');
+    
+    // Get all completed matches from the same round as the completed match
+    const sameRoundMatches = Object.values(matchesById).filter(match => 
+        match.roundIndex === completedMatch.roundIndex && 
+        match.status === 'completed'
+    );
+    
+    // Check if all matches in this round are completed
+    const allMatchesInRound = Object.values(matchesById).filter(match => 
+        match.roundIndex === completedMatch.roundIndex
+    );
+    
+    const allCompleted = allMatchesInRound.every(match => match.status === 'completed');
+    
+    if (allCompleted) {
+        // Find waiting players (participants who advanced without playing)
+        const waitingPlayers = [];
+        const nextRoundMatches = Object.values(matchesById).filter(match => 
+            match.roundIndex === completedMatch.roundIndex + 1
+        );
+        
+        nextRoundMatches.forEach(match => {
+            if (match.participant1Id && !match.participant1Id.startsWith('TBD_')) {
+                waitingPlayers.push(match.participant1Id);
+            }
+            if (match.participant2Id && !match.participant2Id.startsWith('TBD_')) {
+                waitingPlayers.push(match.participant2Id);
+            }
+        });
+        
+        // Check if we need a redemption match
+        const redemptionCheck = detectRedemptionMatchNeeded(sameRoundMatches, waitingPlayers);
+        
+        if (redemptionCheck.needsRedemption) {
+            console.log(`Redemption Match needed: ${redemptionCheck.loserCount} losers + ${redemptionCheck.waitingPlayers.length} waiting players = ${redemptionCheck.totalParticipants} total participants`);
+            
+            // Create the redemption match
+            const redemptionMatch = createRedemptionMatch(
+                redemptionCheck.loserPool,
+                completedMatch.roundIndex.toString(),
+                Object.keys(matchesById).filter(id => id.startsWith('RM')).length + 1
+            );
+            
+            // Add the redemption match to the bracket data
+            matchesById[redemptionMatch.id] = redemptionMatch;
+            
+            // Find the next appropriate match for the redemption winner
+            const nextMatch = findNextMatchForRedemptionWinner(matchesById, redemptionMatch);
+            if (nextMatch) {
+                redemptionMatch.nextMatchId = nextMatch.id;
+            }
+            
+            // Update the tournament document with the new redemption match
+            transaction.update(tournamentRef, {
+                [`bracketData.matchesById.${redemptionMatch.id}`]: redemptionMatch
+            });
+            
+            console.log(`Created Redemption Match: ${redemptionMatch.id} with participants ${redemptionMatch.participant1Id} vs ${redemptionMatch.participant2Id}`);
+        }
+    }
+}
+
+/**
+ * Find the next match for a redemption match winner
+ */
+function findNextMatchForRedemptionWinner(matchesById, redemptionMatch) {
+    // Look for a match in the next round that has a TBD slot
+    const allMatches = Object.values(matchesById);
+    const nextMatches = allMatches.filter(match => 
+        match.status === 'PENDING' && 
+        (match.participant1Id === null || match.participant1Id.startsWith('TBD_') ||
+         match.participant2Id === null || match.participant2Id.startsWith('TBD_'))
+    );
+    
+    // Return the first available match
+    return nextMatches.length > 0 ? nextMatches[0] : null;
 }
 
 async function handleRoundRobinProgression(transaction, tournament, completedMatch, tournamentRef) {

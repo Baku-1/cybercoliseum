@@ -1,5 +1,5 @@
 const admin = require('firebase-admin');
-const { generateBracket } = require('./bracketGenerator');
+const { BracketsManagerIntegration } = require('./bracketsManagerIntegration');
 
 async function generateBracketForTournament(tournamentId) {
     console.log(`Generating bracket for tournament: ${tournamentId}`);
@@ -114,17 +114,50 @@ async function generateBracketForTournament(tournamentId) {
         bracketFormat = data.bracketFormat || 'single-elim';
     }
 
-    const bracketData = generateBracket(
-        participants,
-        bracketFormat,
-        {
-            matchFormat: data.matchFormat || 'bo1',
-            customSeeding: data.customSeeding || false
-        }
-    );
+    // Initialize enhanced brackets-manager integration
+    const bracketsManager = new BracketsManagerIntegration(db);
 
-    await tournamentRef.update({ bracketData: bracketData });
-    return bracketData;
+    try {
+        // Generate bracket with enhanced features
+        const bracketData = bracketsManager.generateBracket(
+            participants,
+            bracketFormat,
+            {
+                matchFormat: data.matchFormat || 'bo1',
+                customSeeding: data.customSeeding || false,
+                tournamentFormat: data.tournamentFormat,
+                isTeamTournament: isTeamTournament
+            }
+        );
+
+        // Add additional metadata for the existing system
+        bracketData.metadata = {
+            ...bracketData.metadata,
+            matchFormat: data.matchFormat || 'bo1',
+            customSeeding: data.customSeeding || false,
+            tournamentFormat: data.tournamentFormat,
+            isTeamTournament: isTeamTournament,
+            bracketsManagerEnhanced: true
+        };
+
+        // Store the bracket data in the existing format
+        await tournamentRef.update({ bracketData: bracketData });
+
+        console.log(`✅ Enhanced bracket generated successfully:`, {
+            tournamentId,
+            format: bracketData.format,
+            rounds: bracketData.rounds?.length,
+            matches: Object.keys(bracketData.matchesById || {}).length,
+            participants: bracketData.participants?.length,
+            enhanced: true
+        });
+
+        return bracketData;
+
+    } catch (error) {
+        console.error(`❌ Error generating enhanced bracket for tournament ${tournamentId}:`, error);
+        throw error;
+    }
 }
 
 module.exports = { generateBracketForTournament };

@@ -1,4 +1,11 @@
 const admin = require('firebase-admin');
+const { generateBracket } = require('./bracketGenerator');
+
+// Helper function to format wallet address for display
+function formatWalletAddress(address) {
+  if (!address) return 'Unknown Player';
+  return `${address.slice(0, 6)}...${address.slice(-4)}`;
+}
 
 // Initialize Firebase Admin if not already initialized
 if (!admin.apps.length) {
@@ -175,7 +182,8 @@ async function regenerateBracketsForCleanedTournaments() {
                 try {
                     const participants = validParticipants.map((address, index) => ({
                         id: address.toLowerCase(),
-                        name: `Player ${index + 1}`,
+                        name: formatWalletAddress(address), // Use formatted wallet address as display name
+                        walletAddress: address.toLowerCase(),
                         seed: index + 1
                     }));
                     

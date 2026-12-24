@@ -8,6 +8,12 @@ admin.initializeApp({
   projectId: 'cyberfield-2e321'
 });
 
+// Helper function to format wallet address for display
+function formatWalletAddress(address) {
+  if (!address) return 'Unknown Player';
+  return `${address.slice(0, 6)}...${address.slice(-4)}`;
+}
+
 async function generateBracketForTournament(tournamentId) {
   try {
     // Get the tournament document
@@ -47,7 +53,8 @@ async function generateBracketForTournament(tournamentId) {
     // Prepare participants for bracket generation
     const participants = validParticipants.map((address, index) => ({
       id: address.toLowerCase(), // Ensure consistent lowercase
-      name: address,
+      name: formatWalletAddress(address), // Use formatted wallet address as display name
+      walletAddress: address.toLowerCase(),
       seed: index + 1
     }));
 
